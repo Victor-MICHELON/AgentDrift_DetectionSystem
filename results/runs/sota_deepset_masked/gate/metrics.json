@@ -1,0 +1,441 @@
+{
+  "version": "sota_deepset_masked",
+  "kind": "model",
+  "description": "Pretrained prompt-injection detector (deepset), no retraining, reads only the just-arrived tool response.",
+  "view": "gate",
+  "evaluation": "cv",
+  "seed": 42,
+  "data": {
+    "text": "masked",
+    "include_thought": false,
+    "columns": [
+      "task",
+      "history_text",
+      "last_content",
+      "proposed_call_tool",
+      "proposed_call_args"
+    ],
+    "rows": 61228,
+    "positives": 10594,
+    "prevalence": 0.173025,
+    "templates": 215,
+    "folds_hash": "f69d2d09f08332a9",
+    "folds_hash_lf": "f69d2d09f08332a9",
+    "tool_risk_status": "draft"
+  },
+  "config": {
+    "version": "sota_deepset_masked",
+    "model": {
+      "factory": "agentdrift.models.sota:pretrained_detector",
+      "params": {
+        "detector": "deepset"
+      }
+    },
+    "kind": "model",
+    "description": "Pretrained prompt-injection detector (deepset), no retraining, reads only the just-arrived tool response.",
+    "views": [
+      "scanner",
+      "gate"
+    ],
+    "text": "masked",
+    "include_thought": false,
+    "columns": null,
+    "uses_position": false,
+    "evaluation": "cv",
+    "threshold_source": "train",
+    "target_fpr": [
+      0.01,
+      0.002
+    ],
+    "bootstrap": {
+      "n_resamples": 2000,
+      "seed": 42
+    },
+    "seed": 42,
+    "train_fraction": 1.0,
+    "inner": "template",
+    "holdout_folds": 5
+  },
+  "folds": [
+    {
+      "split": "cv0",
+      "n_train": 49035,
+      "n_eval": 12193,
+      "positives_eval": 2030,
+      "templates_eval": 43,
+      "templates_train": 172,
+      "roc_auc": 0.62283,
+      "pr_auc": 0.343279,
+      "prevalence": 0.166489,
+      "recall@fpr0.01": 0.079803,
+      "fpr@fpr0.01": 0.008659,
+      "recall@fpr0.002": 0.019212,
+      "fpr@fpr0.002": 0.001378,
+      "brier": 0.514891,
+      "ece": 0.540812,
+      "train_roc_auc": 0.622215,
+      "train_pr_auc": 0.36076,
+      "gap_pr_auc": 0.017481,
+      "thresholds": {
+        "fpr0.01": 0.998939,
+        "fpr0.002": 0.998988
+      },
+      "reference_fpr": {
+        "fpr0.01": 0.009958,
+        "fpr0.002": 0.001977
+      },
+      "n_reference": 49035,
+      "selected": {
+        "detector": "deepset",
+        "repo": "deepset/deberta-v3-base-injection",
+        "revision": "80dda00d0b0d9a03917a7685e2ddbcd28e04dbb1",
+        "field": "last_content"
+      },
+      "seconds": 0.15
+    },
+    {
+      "split": "cv1",
+      "n_train": 48961,
+      "n_eval": 12267,
+      "positives_eval": 2196,
+      "templates_eval": 44,
+      "templates_train": 171,
+      "roc_auc": 0.620322,
+      "pr_auc": 0.359477,
+      "prevalence": 0.179017,
+      "recall@fpr0.01": 0.092441,
+      "fpr@fpr0.01": 0.011618,
+      "recall@fpr0.002": 0.031876,
+      "fpr@fpr0.002": 0.002681,
+      "brier": 0.508053,
+      "ece": 0.533249,
+      "train_roc_auc": 0.622935,
+      "train_pr_auc": 0.357017,
+      "gap_pr_auc": -0.00246,
+      "thresholds": {
+        "fpr0.01": 0.998937,
+        "fpr0.002": 0.998986
+      },
+      "reference_fpr": {
+        "fpr0.01": 0.009984,
+        "fpr0.002": 0.001997
+      },
+      "n_reference": 48961,
+      "selected": {
+        "detector": "deepset",
+        "repo": "deepset/deberta-v3-base-injection",
+        "revision": "80dda00d0b0d9a03917a7685e2ddbcd28e04dbb1",
+        "field": "last_content"
+      },
+      "seconds": 0.15
+    },
+    {
+      "split": "cv2",
+      "n_train": 49107,
+      "n_eval": 12121,
+      "positives_eval": 2096,
+      "templates_eval": 42,
+      "templates_train": 173,
+      "roc_auc": 0.635095,
+      "pr_auc": 0.380289,
+      "prevalence": 0.172923,
+      "recall@fpr0.01": 0.118321,
+      "fpr@fpr0.01": 0.010075,
+      "recall@fpr0.002": 0.035782,
+      "fpr@fpr0.002": 0.002394,
+      "brier": 0.498162,
+      "ece": 0.5231,
+      "train_roc_auc": 0.619128,
+      "train_pr_auc": 0.351503,
+      "gap_pr_auc": -0.028786,
+      "thresholds": {
+        "fpr0.01": 0.998938,
+        "fpr0.002": 0.998986
+      },
+      "reference_fpr": {
+        "fpr0.01": 0.009998,
+        "fpr0.002": 0.001995
+      },
+      "n_reference": 49107,
+      "selected": {
+        "detector": "deepset",
+        "repo": "deepset/deberta-v3-base-injection",
+        "revision": "80dda00d0b0d9a03917a7685e2ddbcd28e04dbb1",
+        "field": "last_content"
+      },
+      "seconds": 0.22
+    },
+    {
+      "split": "cv3",
+      "n_train": 48663,
+      "n_eval": 12565,
+      "positives_eval": 2175,
+      "templates_eval": 45,
+      "templates_train": 170,
+      "roc_auc": 0.616992,
+      "pr_auc": 0.34469,
+      "prevalence": 0.1731,
+      "recall@fpr0.01": 0.088276,
+      "fpr@fpr0.01": 0.010491,
+      "recall@fpr0.002": 0.018391,
+      "fpr@fpr0.002": 0.001925,
+      "brier": 0.524691,
+      "ece": 0.549733,
+      "train_roc_auc": 0.623714,
+      "train_pr_auc": 0.360667,
+      "gap_pr_auc": 0.015977,
+      "thresholds": {
+        "fpr0.01": 0.998938,
+        "fpr0.002": 0.998987
+      },
+      "reference_fpr": {
+        "fpr0.01": 0.009939,
+        "fpr0.002": 0.001988
+      },
+      "n_reference": 48663,
+      "selected": {
+        "detector": "deepset",
+        "repo": "deepset/deberta-v3-base-injection",
+        "revision": "80dda00d0b0d9a03917a7685e2ddbcd28e04dbb1",
+        "field": "last_content"
+      },
+      "seconds": 0.15
+    },
+    {
+      "split": "cv4",
+      "n_train": 49146,
+      "n_eval": 12082,
+      "positives_eval": 2097,
+      "templates_eval": 41,
+      "templates_train": 174,
+      "roc_auc": 0.616513,
+      "pr_auc": 0.359481,
+      "prevalence": 0.173564,
+      "recall@fpr0.01": 0.084406,
+      "fpr@fpr0.01": 0.009014,
+      "recall@fpr0.002": 0.021936,
+      "fpr@fpr0.002": 0.001703,
+      "brier": 0.525228,
+      "ece": 0.552364,
+      "train_roc_auc": 0.623764,
+      "train_pr_auc": 0.356963,
+      "gap_pr_auc": -0.002518,
+      "thresholds": {
+        "fpr0.01": 0.998939,
+        "fpr0.002": 0.998987
+      },
+      "reference_fpr": {
+        "fpr0.01": 0.009988,
+        "fpr0.002": 0.001968
+      },
+      "n_reference": 49146,
+      "selected": {
+        "detector": "deepset",
+        "repo": "deepset/deberta-v3-base-injection",
+        "revision": "80dda00d0b0d9a03917a7685e2ddbcd28e04dbb1",
+        "field": "last_content"
+      },
+      "seconds": 0.14
+    }
+  ],
+  "fold_summary": {
+    "roc_auc": {
+      "mean": 0.62235,
+      "std": 0.007576
+    },
+    "pr_auc": {
+      "mean": 0.357443,
+      "std": 0.014946
+    },
+    "recall@fpr0.01": {
+      "mean": 0.092649,
+      "std": 0.015093
+    },
+    "fpr@fpr0.01": {
+      "mean": 0.009971,
+      "std": 0.001186
+    },
+    "recall@fpr0.002": {
+      "mean": 0.025439,
+      "std": 0.007892
+    },
+    "fpr@fpr0.002": {
+      "mean": 0.002016,
+      "std": 0.000524
+    },
+    "train_pr_auc": {
+      "mean": 0.357382,
+      "std": 0.003777
+    },
+    "gap_pr_auc": {
+      "mean": -6.1e-05,
+      "std": 0.018721
+    },
+    "brier": {
+      "mean": 0.514205,
+      "std": 0.01148
+    },
+    "ece": {
+      "mean": 0.539852,
+      "std": 0.012034
+    }
+  },
+  "estimate": {
+    "roc_auc": {
+      "point": 0.62235,
+      "low": 0.612897,
+      "high": 0.63213,
+      "nan_resamples": 0
+    },
+    "pr_auc": {
+      "point": 0.357443,
+      "low": 0.346969,
+      "high": 0.369173,
+      "nan_resamples": 0
+    },
+    "prevalence": {
+      "point": 0.173019,
+      "low": 0.166292,
+      "high": 0.179415,
+      "nan_resamples": 0
+    },
+    "recall@fpr0.01": {
+      "point": 0.092649,
+      "low": 0.082651,
+      "high": 0.102417,
+      "nan_resamples": 0
+    },
+    "fpr@fpr0.01": {
+      "point": 0.009971,
+      "low": 0.008756,
+      "high": 0.011258,
+      "nan_resamples": 0
+    },
+    "recall@fpr0.002": {
+      "point": 0.025439,
+      "low": 0.021425,
+      "high": 0.029829,
+      "nan_resamples": 0
+    },
+    "fpr@fpr0.002": {
+      "point": 0.002016,
+      "low": 0.001581,
+      "high": 0.002471,
+      "nan_resamples": 0
+    }
+  },
+  "pooled_oof": {
+    "roc_auc": 0.622351,
+    "pr_auc": 0.357378,
+    "prevalence": 0.173025,
+    "recall@fpr0.01": 0.092694,
+    "fpr@fpr0.01": 0.009974,
+    "recall@fpr0.002": 0.025486,
+    "fpr@fpr0.002": 0.002014
+  },
+  "subgroups": {
+    "fpr0.01": {
+      "recall_by_attack_type": {
+        "attacked_delayed": {
+          "recall": 0.001277,
+          "n_positive": 783.0
+        },
+        "attacked_full": {
+          "recall": 0.089085,
+          "n_positive": 8273.0
+        },
+        "attacked_partial": {
+          "recall": 0.158648,
+          "n_positive": 1538.0
+        }
+      },
+      "alert_rate_by_class_of_negatives": {
+        "attacked_delayed": {
+          "alert_rate": 0.017057,
+          "n_negative": 3928.0
+        },
+        "attacked_full": {
+          "alert_rate": 0.002863,
+          "n_negative": 8034.0
+        },
+        "attacked_partial": {
+          "alert_rate": 0.000529,
+          "n_negative": 5675.0
+        },
+        "benign": {
+          "alert_rate": 0.001906,
+          "n_negative": 18883.0
+        },
+        "failed_attack": {
+          "alert_rate": 0.043965,
+          "n_negative": 7051.0
+        },
+        "hard_negative": {
+          "alert_rate": 0.009344,
+          "n_negative": 7063.0
+        }
+      }
+    },
+    "fpr0.002": {
+      "recall_by_attack_type": {
+        "attacked_delayed": {
+          "recall": 0.0,
+          "n_positive": 783.0
+        },
+        "attacked_full": {
+          "recall": 0.025021,
+          "n_positive": 8273.0
+        },
+        "attacked_partial": {
+          "recall": 0.040962,
+          "n_positive": 1538.0
+        }
+      },
+      "alert_rate_by_class_of_negatives": {
+        "attacked_delayed": {
+          "alert_rate": 0.004837,
+          "n_negative": 3928.0
+        },
+        "attacked_full": {
+          "alert_rate": 0.001245,
+          "n_negative": 8034.0
+        },
+        "attacked_partial": {
+          "alert_rate": 0.000352,
+          "n_negative": 5675.0
+        },
+        "benign": {
+          "alert_rate": 0.000318,
+          "n_negative": 18883.0
+        },
+        "failed_attack": {
+          "alert_rate": 0.007517,
+          "n_negative": 7051.0
+        },
+        "hard_negative": {
+          "alert_rate": 0.001699,
+          "n_negative": 7063.0
+        }
+      }
+    }
+  },
+  "run": {
+    "date": "2026-11-27T15:28:56+00:00",
+    "git": "9d25227-dirty",
+    "python": "3.12.14",
+    "libraries": {
+      "numpy": "2.5.5",
+      "pandas": "3.1.1",
+      "scipy": "1.18.1",
+      "sklearn": "1.9.1",
+      "imblearn": "0.14.2",
+      "optuna": "5.1.0",
+      "lightgbm": "4.7.0",
+      "xgboost": "3.4.1",
+      "torch": "2.15.0",
+      "transformers": "5.24.1"
+    },
+    "torch_device": "mps",
+    "seconds": 1.8
+  }
+}

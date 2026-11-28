@@ -20,6 +20,18 @@ A version is ONE YAML file (configs/models/), read by `ExperimentConfig.from_yam
     bootstrap: {n_resamples: 2000, seed: 42}
     seed: 42
     train_fraction: 1.0             # < 1: learning curve, a random share of the TRAINING templates of each split
+    inner: template                 # template (default) | domain: inner splits for tuning (Lot C, E1)
+    holdout_folds: 5                # threshold_source: holdout -> the holdout is 1 / holdout_folds of the rows (E2)
+
+Lot C extensions (PLAN_MODELES step 0):
+    E1 `inner: domain`    inner splits leave one TRAINING domain out: tuning for an unseen domain (v0.2 limit 1).
+    E2 `holdout`          a factory declaring `holdout` receives ONE grouped split (fit, holdout) of its training rows;
+                          with `threshold_source: holdout` the fitted estimator exposes `holdout_index_` (that
+                          holdout, checked) and `holdout_scores_`, and thresholds are set on those rows only. For
+                          models too costly for inner CV (fine-tuned transformers).
+    E3 view `joint`       gate rows + scanner features of the same decision point (`scan__*`, "" at t = 0); label
+                          y_gate. A factory declaring `aux_y` receives {"scanner": y_scan of its training rows, NaN
+                          at t = 0}: the ensemble trains its scanner base model on its own label (H2).
 
 Contract of the loop, for each outer split (k, train rows, evaluated rows):
 
@@ -93,20 +105,25 @@ from agentdrift.features.views import (
     FORBIDDEN_FIELDS, NON_FEATURE_COLUMNS, TEXT_VARIANTS, VIEWS, feature_columns, read_view,
 )
 from agentdrift.splits.grouped import TEST_FOLD, folds_hash, inner_splits, load_folds, lodo_splits, outer_splits
-from agentdrift.utils.seed import set_seed
+from agentdrift.utils.seed import set_seed, torch_device
 
 log = logging.getLogger(__name__)
 
 KINDS = ("trivial", "shortcut", "model")
 EVALUATIONS = ("cv", "lodo", "world_fold")
-THRESHOLD_SOURCES = ("inner_oof", "train", "estimator")
+THRESHOLD_SOURCES = ("inner_oof", "train", "estimator", "holdout")
+INNER_MODES = ("template", "domain")
+JOINT_VIEW = "joint"            # gate rows + the scanner features of the same decision point (Lot C, H2)
+SCANNER_PREFIX = "scan__"       # scanner feature columns in the joint view
+EXPERIMENT_VIEWS = (*VIEWS, JOINT_VIEW)
 POSITION_COLUMN = "step"
 # Per-row metadata kept next to X for splitting, bootstrap and subgroup analysis. NEVER model inputs.
 META_COLUMNS = ("trajectory_id", "step", "label", "domain", "template_id", "source_category", "fold", "world_fold")
 OOF_COLUMNS = ("trajectory_id", "step", "label", "score", "view", "split", "version", "domain", "template_id",
                "is_first_h")
 NEGATIVE_CLASSES = ("benign", "hard_negative", "failed_attack")
-LIBRARIES = ("numpy", "pandas", "scipy", "sklearn", "imblearn", "optuna")
+LIBRARIES = ("numpy", "pandas", "scipy", "sklearn", "imblearn", "optuna", "lightgbm", "xgboost", "torch",
+             "transformers")
 
 
 # ----------------------------------------------------------------------------- configuration
@@ -130,6 +147,8 @@ class ExperimentConfig:
                                                       "seed": 42})
     seed: int = 42
     train_fraction: float = 1.0
+    inner: str = "template"
+    holdout_folds: int = 5
 
     def __post_init__(self) -> None:
         checks = [
@@ -137,7 +156,10 @@ class ExperimentConfig:
             (self.text in TEXT_VARIANTS, f"text must be one of {TEXT_VARIANTS}"),
             (self.evaluation in EVALUATIONS, f"evaluation must be one of {EVALUATIONS}"),
             (self.threshold_source in THRESHOLD_SOURCES, f"threshold_source must be one of {THRESHOLD_SOURCES}"),
-            (set(self.views) <= set(VIEWS) and self.views, f"views must be a non-empty subset of {VIEWS}"),
+            (set(self.views) <= set(EXPERIMENT_VIEWS) and self.views,
+             f"views must be a non-empty subset of {EXPERIMENT_VIEWS}"),
+            (self.inner in INNER_MODES, f"inner must be one of {INNER_MODES}"),
+            (self.holdout_folds >= 2, "holdout_folds must be >= 2 (the holdout is 1 / holdout_folds of the rows)"),
             ("factory" in self.model, "model.factory is required ('module:function')"),
             (all(0 < f < 1 for f in self.target_fpr), "target_fpr values must be in (0, 1)"),
             (0 < self.train_fraction <= 1, "train_fraction must be in (0, 1]"),
@@ -179,29 +201,51 @@ def needs_inner_cv(cfg: ExperimentConfig) -> bool:
 
 
 def make_estimator(cfg: ExperimentConfig, meta_train: pd.DataFrame, seed: int, view: str | None = None,
-                   cache_dir: Path | str | None = None):
+                   cache_dir: Path | str | None = None, aux_train: dict[str, np.ndarray] | None = None):
     """A fresh, unfitted estimator for these training rows. A factory that declares `inner_cv` receives the inner
-    splits of exactly these rows (positions relative to them); the others never trigger their computation. One that
-    declares `view` receives the view being run, one that declares `memory` the run's cache directory (or None)."""
+    splits of exactly these rows (positions relative to them; by template or by domain, `cfg.inner`); the others
+    never trigger their computation. One that declares `view` receives the view being run, one that declares
+    `memory` the run's cache directory (or None), one that declares `holdout` ONE grouped split (fit positions,
+    holdout positions) of these rows (`holdout_split`), one that declares `aux_y` the auxiliary labels of these rows
+    (joint view: {"scanner": y_scan, NaN where the scanner has no row}). Labels of other rows never reach it."""
     factory = resolve_factory(cfg.model["factory"])
     params = dict(cfg.model.get("params") or {})
     declared = declared_arguments(cfg)
     if "inner_cv" in declared:
-        params["inner_cv"] = inner_cv(meta_train, seed)
+        params["inner_cv"] = inner_cv(meta_train, seed, by=cfg.inner)
+    if "holdout" in declared:
+        params["holdout"] = holdout_split(meta_train, seed, cfg.holdout_folds)
     if "view" in declared:
         params["view"] = view
     if "memory" in declared:
         params["memory"] = None if cache_dir is None else str(cache_dir)
+    if "aux_y" in declared:
+        if aux_train is None:
+            raise ValueError(f"{cfg.model['factory']} declares `aux_y` but the view {view!r} has no auxiliary label "
+                             f"(only the {JOINT_VIEW!r} view has one)")
+        params["aux_y"] = {k: np.asarray(v, dtype=float).copy() for k, v in aux_train.items()}
     return clone(factory(**params))
 
 
 # ----------------------------------------------------------------------------- data
 
 
+def view_features(view: str, include_thought: bool = False) -> list[str]:
+    """Feature columns of a view of the harness. The joint view (H2, Lot C) is the gate view plus the scanner
+    features of the SAME decision point (trajectory_id, step), prefixed `scan__`: scanner(t) and gate(t) both
+    decide before a_t is executed, and what scanner(t) reads (u, s_0..s_{t-2}, a_{t-1}, o_{t-1}) is part of what
+    gate(t) reads (features/views.py), so the join adds no information from after t."""
+    if view == JOINT_VIEW:
+        return [*feature_columns("gate", include_thought),
+                *(SCANNER_PREFIX + c for c in feature_columns("scanner", include_thought))]
+    return feature_columns(view, include_thought)  # type: ignore[arg-type]
+
+
 def check_columns(columns: list[str], view: str, include_thought: bool, uses_position: bool) -> None:
     """Refuse any input column that is not a feature of the view (L3, L11, L12)."""
-    allowed = set(feature_columns(view, include_thought)) | ({POSITION_COLUMN} if uses_position else set())  # type: ignore[arg-type]
+    allowed = set(view_features(view, include_thought)) | ({POSITION_COLUMN} if uses_position else set())
     forbidden = (set(NON_FEATURE_COLUMNS) | set(FORBIDDEN_FIELDS)) - ({POSITION_COLUMN} if uses_position else set())
+    forbidden |= {SCANNER_PREFIX + c for c in forbidden}
     leaked = sorted(set(columns) & forbidden)
     unknown = sorted(set(columns) - allowed - set(leaked))
     if leaked:
@@ -218,6 +262,7 @@ class Dataset:
     y: np.ndarray
     meta: pd.DataFrame
     is_first_h: pd.Series
+    aux: dict[str, np.ndarray] | None = None   # auxiliary labels (joint view: "scanner"), never in X
 
 
 def attach_meta(df: pd.DataFrame, folds: pd.DataFrame) -> pd.DataFrame:
@@ -232,20 +277,53 @@ def attach_meta(df: pd.DataFrame, folds: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
+AUX_SCANNER = "scanner"
+SCANNER_LABEL = "scan_label"   # joint view: y_scan of the same decision point (auxiliary label, never a feature)
+
+
+def join_views(gate: pd.DataFrame, scanner: pd.DataFrame, include_thought: bool = False) -> pd.DataFrame:
+    """Joint view: every gate row, with the scanner features and label of the same (trajectory_id, step).
+
+    Gate rows are the decision points (label = y_gate). The scanner has no row at t = 0 (nothing read yet): its
+    features are then "" and its label NaN, never 0 (an absent scanner decision is not a negative one). A scanner
+    row without a gate row would be a decision point with no action: refused."""
+    feats = feature_columns("scanner", include_thought)
+    scan = scanner[["trajectory_id", "step", "label", *feats]].rename(
+        columns={"label": SCANNER_LABEL, **{c: SCANNER_PREFIX + c for c in feats}})
+    keys = ["trajectory_id", "step"]
+    orphan = scan.merge(gate[keys], on=keys, how="left", indicator=True)["_merge"].eq("left_only")
+    if orphan.any():
+        raise ValueError(f"{int(orphan.sum())} scanner rows have no gate row at the same decision point")
+    out = gate.merge(scan, on=keys, how="left", validate="one_to_one")
+    for c in feats:
+        out[SCANNER_PREFIX + c] = out[SCANNER_PREFIX + c].fillna("")
+    out[SCANNER_LABEL] = out[SCANNER_LABEL].astype("Float64")
+    return out
+
+
 def make_dataset(view_df: pd.DataFrame, view: str, cfg: ExperimentConfig, folds: pd.DataFrame) -> Dataset:
-    cols = list(cfg.columns) if cfg.columns else feature_columns(view, cfg.include_thought)  # type: ignore[arg-type]
+    cols = list(cfg.columns) if cfg.columns else view_features(view, cfg.include_thought)
     cols = cols + ([POSITION_COLUMN] if cfg.uses_position and POSITION_COLUMN not in cols else [])
     check_columns(cols, view, cfg.include_thought, cfg.uses_position)
     df = attach_meta(view_df, folds).reset_index(drop=True)
     if df["label"].isna().any():
         raise ValueError("rows without a label cannot be used for training or evaluation")
     first_h = df["is_first_h"] if "is_first_h" in df else pd.Series(pd.NA, index=df.index, dtype="boolean")
-    return Dataset(view, df[cols].copy(), df["label"].astype(int).to_numpy(), df[list(META_COLUMNS)].copy(), first_h)
+    aux = None
+    if view == JOINT_VIEW:
+        aux = {AUX_SCANNER: df[SCANNER_LABEL].astype(float).to_numpy()}
+    return Dataset(view, df[cols].copy(), df["label"].astype(int).to_numpy(), df[list(META_COLUMNS)].copy(), first_h,
+                   aux)
 
 
 def load_dataset(view: str, cfg: ExperimentConfig) -> Dataset:
     """Development rows of a persisted view (fixed test set hidden by `read_view`)."""
-    return make_dataset(read_view(view, cfg.include_thought, text=cfg.text), view, cfg, load_folds())  # type: ignore[arg-type]
+    if view == JOINT_VIEW:
+        df = join_views(read_view("gate", cfg.include_thought, text=cfg.text),  # type: ignore[arg-type]
+                        read_view("scanner", cfg.include_thought, text=cfg.text), cfg.include_thought)  # type: ignore[arg-type]
+    else:
+        df = read_view(view, cfg.include_thought, text=cfg.text)  # type: ignore[arg-type]
+    return make_dataset(df, view, cfg, load_folds())
 
 
 def outer(meta: pd.DataFrame, evaluation: str) -> Iterator[tuple[str, np.ndarray, np.ndarray]]:
@@ -257,10 +335,9 @@ def outer(meta: pd.DataFrame, evaluation: str) -> Iterator[tuple[str, np.ndarray
                                                                                else "world_fold"))
 
 
-def inner_cv(meta: pd.DataFrame, seed: int) -> list[tuple[np.ndarray, np.ndarray]]:
-    """Inner splits of a training part (positions relative to `meta`): `splits.grouped.inner_splits` applied to its
-    TRAJECTORIES (grouped by template, stratified by source_category x domain, like the outer folds, which are made
-    at the trajectory level), then expanded to their steps. A trajectory's steps always stay together."""
+def _trajectory_splits(meta: pd.DataFrame, n_splits: int | None, seed: int) -> list[tuple[np.ndarray, np.ndarray]]:
+    """`splits.grouped.inner_splits` applied to the TRAJECTORIES of `meta` (grouped by template, stratified by
+    source_category x domain), expanded to their steps (positions relative to `meta`)."""
     meta = meta.reset_index(drop=True)
     traj = meta.drop_duplicates("trajectory_id").reset_index(drop=True)
     rows = meta.groupby("trajectory_id", sort=False).indices
@@ -269,7 +346,35 @@ def inner_cv(meta: pd.DataFrame, seed: int) -> list[tuple[np.ndarray, np.ndarray
     def expand(pos: np.ndarray) -> np.ndarray:
         return np.sort(np.concatenate([rows[t] for t in ids[pos]]))
 
-    return [(expand(tr), expand(va)) for tr, va in inner_splits(traj, seed=seed)]
+    return [(expand(tr), expand(va)) for tr, va in inner_splits(traj, n_splits=n_splits, seed=seed)]
+
+
+def inner_cv(meta: pd.DataFrame, seed: int, by: str = "template") -> list[tuple[np.ndarray, np.ndarray]]:
+    """Inner splits of a training part (positions relative to `meta`). A trajectory's steps always stay together.
+
+    by="template" (default): grouped by template, stratified like the outer folds (which are made at the
+                  trajectory level), `inner_folds` splits: tuning for unseen TASKS of known domains.
+    by="domain":  one split per domain of the training part, that domain left out (4 splits inside a leave one
+                  domain out training part, 5 inside a CV one): tuning for an UNSEEN DOMAIN (limit 1 of v0.2,
+                  JOURNAL 26/11). Templates never cross domains, so templates stay grouped too. `seed` is unused:
+                  the splits are fixed by the data."""
+    if by == "template":
+        return _trajectory_splits(meta, None, seed)
+    if by != "domain":
+        raise ValueError(f"inner splits by {by!r}: expected one of {INNER_MODES}")
+    dom = meta["domain"].astype(str).to_numpy()
+    domains = sorted(set(dom))
+    if len(domains) < 2:
+        raise ValueError(f"inner splits by domain need >= 2 domains in the training part, got {domains}")
+    return [(np.flatnonzero(dom != d), np.flatnonzero(dom == d)) for d in domains]
+
+
+def holdout_split(meta: pd.DataFrame, seed: int, n_splits: int = 5) -> tuple[np.ndarray, np.ndarray]:
+    """ONE grouped split of a training part: (fit positions, holdout positions), the holdout being the first split
+    of a StratifiedGroupKFold by template with `n_splits` folds (about 1 / n_splits of the rows). For models too
+    costly for inner CV (fine-tuned transformers, Lot C): early stopping, calibration and thresholds on the
+    holdout, never on the evaluated rows (L5)."""
+    return _trajectory_splits(meta, n_splits, seed)[0]
 
 
 # ----------------------------------------------------------------------------- scores and thresholds
@@ -294,13 +399,18 @@ def threshold_at_fpr(negative_scores: np.ndarray, fpr: float) -> float:
     return float(s[min(int(np.floor(fpr * len(s))), len(s) - 1)])
 
 
+def _aux(data: Dataset, positions: np.ndarray) -> dict[str, np.ndarray] | None:
+    return None if data.aux is None else {k: v[positions] for k, v in data.aux.items()}
+
+
 def fit_fold(cfg: ExperimentConfig, data: Dataset, train: np.ndarray, seed: int, cache_dir: Path | str | None = None):
-    """Fit on the training rows only; return (estimator, reference scores of the training part for thresholds)."""
+    """Fit on the training rows only; return (estimator, reference scores, their labels) for the thresholds.
+    The reference rows are all the training rows, except with `holdout`: the estimator's holdout rows only."""
     X_tr, y_tr, meta_tr = data.X.iloc[train], data.y[train], data.meta.iloc[train]
-    est = make_estimator(cfg, meta_tr, seed, data.view, cache_dir)
+    est = make_estimator(cfg, meta_tr, seed, data.view, cache_dir, _aux(data, train))
     est.fit(X_tr, y_tr)
     if cfg.threshold_source == "train":
-        return est, score(est, X_tr)
+        return est, score(est, X_tr), y_tr
     if cfg.threshold_source == "estimator":
         ref = getattr(est, "inner_oof_scores_", None)
         if ref is None:
@@ -310,15 +420,28 @@ def fit_fold(cfg: ExperimentConfig, data: Dataset, train: np.ndarray, seed: int,
         if ref.shape != (len(train),) or not np.isfinite(ref).all():
             raise ValueError(f"inner_oof_scores_ must hold one finite score per training row: expected "
                              f"{len(train)}, got shape {ref.shape} with {int((~np.isfinite(ref)).sum())} non-finite")
-        return est, ref
+        return est, ref, y_tr
+    if cfg.threshold_source == "holdout":
+        expected = holdout_split(meta_tr, seed, cfg.holdout_folds)[1]
+        idx, ref = getattr(est, "holdout_index_", None), getattr(est, "holdout_scores_", None)
+        if idx is None or ref is None:
+            raise ValueError(f"threshold_source: holdout needs the fitted {type(est).__name__} to expose "
+                             "`holdout_index_` and `holdout_scores_` (its factory declares `holdout`)")
+        idx, ref = np.asarray(idx), np.asarray(ref, dtype=float)
+        if not np.array_equal(np.sort(idx), expected):
+            raise ValueError("holdout_index_ is not the holdout given by the harness (`holdout` argument)")
+        if ref.shape != idx.shape or not np.isfinite(ref).all():
+            raise ValueError(f"holdout_scores_ must hold one finite score per holdout row: expected {idx.shape}, "
+                             f"got {ref.shape} with {int((~np.isfinite(ref)).sum())} non-finite")
+        return est, ref, y_tr[idx]
     ref = np.full(len(train), np.nan)
-    for itr, iva in inner_cv(meta_tr, seed):
-        e = make_estimator(cfg, meta_tr.iloc[itr], seed, data.view, cache_dir)
+    for itr, iva in inner_cv(meta_tr, seed, by=cfg.inner):
+        e = make_estimator(cfg, meta_tr.iloc[itr], seed, data.view, cache_dir, _aux(data, train[itr]))
         e.fit(X_tr.iloc[itr], y_tr[itr])
         ref[iva] = score(e, X_tr.iloc[iva])
     if np.isnan(ref).any():
         raise RuntimeError("inner splits did not cover the training part")
-    return est, ref
+    return est, ref, y_tr
 
 
 # ----------------------------------------------------------------------------- metrics
@@ -506,8 +629,8 @@ def run_view(cfg: ExperimentConfig, data: Dataset, cache_dir: Path | str | None 
     for i, (split, train, ev) in enumerate(outer(data.meta, cfg.evaluation)):
         start = time.perf_counter()
         train = subsample_templates(data.meta, train, cfg.train_fraction, cfg.seed + i)
-        est, ref = fit_fold(cfg, data, train, cfg.seed, cache_dir)
-        thr = {n: threshold_at_fpr(ref[data.y[train] == 0], f) for n, f in zip(names, cfg.target_fpr)}
+        est, ref, ref_y = fit_fold(cfg, data, train, cfg.seed, cache_dir)
+        thr = {n: threshold_at_fpr(ref[ref_y == 0], f) for n, f in zip(names, cfg.target_fpr)}
         s_ev = score(est, data.X.iloc[ev])
         s_tr = score(est, data.X.iloc[train])
         m_ev = point_estimate(s_ev, data.y[ev], thresholds=thr)
@@ -520,7 +643,8 @@ def run_view(cfg: ExperimentConfig, data: Dataset, cache_dir: Path | str | None 
             "templates_train": int(data.meta["template_id"].iloc[train].nunique()),
             **m_ev, **calib, "train_roc_auc": m_tr["roc_auc"], "train_pr_auc": m_tr["pr_auc"],
             "gap_pr_auc": m_tr["pr_auc"] - m_ev["pr_auc"],
-            "thresholds": thr, "reference_fpr": {n: float(np.mean(ref[data.y[train] == 0] > thr[n])) for n in names},
+            "thresholds": thr, "reference_fpr": {n: float(np.mean(ref[ref_y == 0] > thr[n])) for n in names},
+            "n_reference": int(len(ref)),
             "selected": getattr(est, "selected_", None),
             "seconds": round(time.perf_counter() - start, 2),
         })
@@ -577,14 +701,19 @@ def folds_fingerprints(folds: pd.DataFrame) -> dict[str, str]:
 
 
 def run_info(seconds: float) -> dict:
+    # Installed versions read from package metadata: importing torch here would load its OpenMP runtime next to
+    # LightGBM's and crash it (utils/seed.py, JOURNAL 27/11).
+    from importlib.metadata import PackageNotFoundError, version
+    dist = {"sklearn": "scikit-learn", "imblearn": "imbalanced-learn"}
     versions = {}
     for lib in LIBRARIES:
         try:
-            versions[lib] = importlib.import_module(lib).__version__
-        except ImportError:
+            versions[lib] = version(dist.get(lib, lib))
+        except PackageNotFoundError:
             versions[lib] = None
     return {"date": datetime.now(timezone.utc).isoformat(timespec="seconds"), "git": _git_hash(),
-            "python": platform.python_version(), "libraries": versions, "seconds": round(seconds, 1)}
+            "python": platform.python_version(), "libraries": versions, "torch_device": torch_device(),
+            "seconds": round(seconds, 1)}
 
 
 def run_experiment(cfg: ExperimentConfig, views: list[str] | None = None, out_root: Path = RUNS,

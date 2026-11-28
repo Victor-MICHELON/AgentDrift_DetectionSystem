@@ -15,6 +15,7 @@ Only the flaws of **major** severity are kept (they biased or would have biased 
 | A3 | 2026-11-20 | Claude Code (own check). To confirm: Victor MICHELON | other (regex corrupts data, leaves identity) | major | `data/anonymize.py` | JSON-validity and residual checks | `c2cb185` |
 | A4 | 2026-11-20 | Claude Code (own check). To confirm: Victor MICHELON | hallucinated number (origin to confirm) | major if AI-made | CONTEXT 5 and 6.2 | recomputation in EDA | CONTEXT v1.2 (21/11) |
 | A5 | 2026-11-23 | Claude Code (own check: toy test). To confirm: Jean-Baptiste PASTEAU | violated statistical assumption (pooled CV scores) | major | `models/experiment.py` (KAN-61) | constant-model test failed | KAN-61 PR (`dev-JB-KAN-61`) |
+| A6 | 2026-11-27 | Claude Code (own check: silent crash, then crash report). Owner: Bertrand MAIGRE | wrong library behaviour (two OpenMP runtimes) | major (every LightGBM run died; reproducibility) | `utils/seed.py`, `models/experiment.py` (Lot C step 0) | crash report `SIGSEGV` in `libomp`, then a two-line reproduction | branch `dev-bertrand` (Lot C step 2) |
 
 **Categories:** preprocessing leakage · split / group leakage · temporal leakage (future steps) · shortcut / artifact feature · wrong metric under imbalance · threshold or calibration chosen on test · violated statistical assumption · invented API or wrong library behaviour · hallucinated reference or number · other.
 **Severity:** critical (invalidates results) · major (biases results) · minor (no effect on reported numbers).
@@ -295,6 +296,75 @@ Guards: `tests/test_experiment.py::test_headline_does_not_pool_scores_of_differe
 ### Prevention
 
 Every metric of the harness is first checked on a model whose true value is known (constant score: ROC-AUC 0.5, PR-AUC = prevalence, no alert).
+
+---
+
+## A6 — PyTorch loaded in every run, next to LightGBM's OpenMP runtime
+
+| Field | Value |
+|---|---|
+| **Caught by** | Claude Code (own check: a run died silently, then the macOS crash report), owner of the module: Bertrand MAIGRE |
+| **Date** | 2026-11-27 |
+| **Category / severity** | wrong library behaviour / major (every LightGBM run of v0.3 crashed; a pipeline that dies without a traceback can leave partial results behind) |
+| **Linked prompt** | none |
+| **Files** | `src/agentdrift/utils/seed.py`, `src/agentdrift/models/experiment.py` |
+| **Version before → after** | Lot C step 0 (uncommitted) → Lot C step 2, branch `dev-bertrand` |
+
+### What the AI produced
+
+When PyTorch was added for v0.5 (Lot C step 0), the AI kept `set_seed` importing it whenever it is installed, and added PyTorch to the library versions recorded by importing each library:
+
+```python
+def set_seed(seed=42):
+    ...
+    try:
+        import torch          # imported by EVERY run, as soon as torch is installed
+    except ImportError:
+        return seed
+    torch.manual_seed(seed)
+
+LIBRARIES = (..., "lightgbm", "xgboost", "torch", "transformers")
+versions[lib] = importlib.import_module(lib).__version__
+```
+
+### Why it is wrong
+
+The PyTorch wheel for macOS ships its own OpenMP runtime (`torch/lib/libomp.dylib`), and LightGBM links against Homebrew's `libomp`. With both runtimes in one process, LightGBM's worker threads crash in `__kmp_suspend_initialize_thread` (segmentation fault). `set_seed` runs at the start of every run, so every LightGBM run loaded PyTorch first. The crash kills the process without a Python traceback: the log simply stopped after "running v0_3b_stacked cv".
+
+### Root cause
+
+A generic "seed every framework that is installed" pattern, applied without checking what importing a framework does to the process. The runtime conflict only shows up once PyTorch is installed and a multithreaded OpenMP library runs in the same process. Before step 0, torch was not installed, so the import silently did nothing.
+
+### How we caught it
+
+The first v0.3 run ended after one log line, with no error. The macOS crash report (`~/Library/Logs/DiagnosticReports/Python-2026-11-27-173208.ips`) showed `EXC_BAD_ACCESS / SIGSEGV` in `libomp.dylib`. A two-line reproduction (`import torch`, then `lightgbm.train` with 8 threads) exits with code 139. Without the import it exits with 0.
+
+### Fix
+
+PyTorch is never imported by the harness. `set_seed` seeds it only if the caller has already imported it. Library versions are read from the package metadata, without importing.
+
+```python
+torch = sys.modules.get("torch")
+if torch is None:
+    return seed
+
+from importlib.metadata import version
+versions[lib] = version(dist.get(lib, lib))
+```
+
+### Evidence that the fix works
+
+| Check | Before | After |
+|---|---|---|
+| `import torch` + LightGBM, 8 threads (scratch reproduction) | exit 139 (SIGSEGV) | not imported by the harness any more |
+| One v0.3b scanner outer split, alone | crashed inside the full pipeline | 113 s, exit 0, 1.0 GB max RSS |
+| `torch` in `sys.modules` after importing the harness, the tree models and `set_seed` | yes | no |
+
+Guard: `tests/test_no_torch_in_harness.py::test_harness_and_tree_models_never_import_torch` (fresh interpreter).
+
+### Prevention
+
+The deep-learning modules (v0.5) import PyTorch themselves and run in their own process, never in the same process as LightGBM. Every pipeline is run with its real exit code checked (`$?` of Python, not of a `tail` after it).
 
 ---
 

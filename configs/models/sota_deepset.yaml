@@ -1,0 +1,20 @@
+# SOTA benchmark (Lot C step 1, Step 2.4): public prompt-injection detector applied WITHOUT retraining to the
+# just-arrived tool response o_{t-1} (scanner: current_content, gate: last_content). Nothing is fitted, so the
+# thresholds come from the scores of the training rows (not optimistic). Detector and revision: models/sota.py.
+version: sota_deepset
+kind: model
+description: Pretrained prompt-injection detector (deepset), no retraining, reads only the just-arrived tool response.
+views: [scanner, gate]
+text: anon
+include_thought: false
+columns: null
+uses_position: false
+evaluation: cv
+model:
+  factory: agentdrift.models.sota:pretrained_detector
+  params:
+    detector: deepset
+threshold_source: train
+target_fpr: [0.01, 0.002]
+bootstrap: {n_resamples: 2000, seed: 42}
+seed: 42
