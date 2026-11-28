@@ -12,7 +12,7 @@
 |---|---|---|---|---|
 | **0** | Mise en place : environnement, données, vues, extensions du harnais | — | à créer | ✅ fait (27/11) : v0.1 reproduite à l'identique, E1–E5, budget v0.5 mesuré |
 | **1** | Benchmarks SOTA sans réentraînement (ProtectAI, Prompt Guard) + chiffres publiés (DriftNet) | benchmark | à créer | ✅ fait (27/11) : ProtectAI + deepset ; Prompt Guard bloqué (accès HF) ; chiffres publiés vérifiés |
-| **2** | Boosting (LightGBM) sur texte + blocs sans mots, sélection hors domaine | **v0.3** | KAN-23 | à faire |
+| **2** | Boosting (LightGBM) sur texte + blocs sans mots, sélection hors domaine | **v0.3** | KAN-23 | ✅ fait (28/11) : v0.3a (arbres sur les mots) +0,029 à +0,036 de PR-AUC hors domaine, H4 soutenue ; v0.3b marginale |
 | **3** | Ensemble scanner + portail (H2) | **v0.4** | à créer | à faire |
 | **4** | Modèle hors programme : DeBERTa-v3 cross-encoder tâche ↔ action (H8) | **v0.5** | à créer | à faire |
 | **5** | *(option)* Modèle de séquence causal (marches 0–1 de l'échelle) / détection d'anomalies (H7) | v0.5b / v0.6 | — | option |

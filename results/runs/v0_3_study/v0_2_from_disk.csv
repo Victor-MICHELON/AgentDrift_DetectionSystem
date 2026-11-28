@@ -1,0 +1,5 @@
+version,view,evaluation,pr_auc,roc_auc,recall@fpr0.01,pr_auc_low,pr_auc_high
+v0_2_automl,scanner,cv,0.980231,0.995855,0.930269,0.976573,0.983572
+v0_2_automl,scanner,lodo,0.924114,0.979334,0.831547,0.914129,0.934102
+v0_2_automl,gate,cv,0.983626,0.994995,0.921219,0.981408,0.98565
+v0_2_automl,gate,lodo,0.946496,0.981584,0.843452,0.940283,0.952265

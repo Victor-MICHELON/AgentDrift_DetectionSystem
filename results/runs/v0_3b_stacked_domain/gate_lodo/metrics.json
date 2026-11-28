@@ -1,0 +1,562 @@
+{
+  "version": "v0_3b_stacked_domain",
+  "kind": "model",
+  "description": "LightGBM on the v0.1 text score + word-free blocks, monotone in the text score, tuned on inner splits by domain.",
+  "view": "gate",
+  "evaluation": "lodo",
+  "seed": 42,
+  "data": {
+    "text": "anon",
+    "include_thought": false,
+    "columns": [
+      "task",
+      "history_text",
+      "last_content",
+      "proposed_call_tool",
+      "proposed_call_args"
+    ],
+    "rows": 61228,
+    "positives": 10594,
+    "prevalence": 0.173025,
+    "templates": 215,
+    "folds_hash": "f69d2d09f08332a9",
+    "folds_hash_lf": "f69d2d09f08332a9",
+    "tool_risk_status": "draft"
+  },
+  "config": {
+    "version": "v0_3b_stacked_domain",
+    "model": {
+      "factory": "agentdrift.models.boosting:stacked_boosting",
+      "params": {
+        "Cs": [
+          0.3,
+          1.0,
+          3.0,
+          10.0
+        ],
+        "n_trials": 20,
+        "max_trees": 2000,
+        "early_stopping": 50,
+        "monotone_text": true,
+        "seed": 42,
+        "n_jobs": 8
+      }
+    },
+    "kind": "model",
+    "description": "LightGBM on the v0.1 text score + word-free blocks, monotone in the text score, tuned on inner splits by domain.",
+    "views": [
+      "scanner",
+      "gate"
+    ],
+    "text": "anon",
+    "include_thought": false,
+    "columns": null,
+    "uses_position": false,
+    "evaluation": "lodo",
+    "threshold_source": "estimator",
+    "target_fpr": [
+      0.01,
+      0.002
+    ],
+    "bootstrap": {
+      "n_resamples": 2000,
+      "seed": 42
+    },
+    "seed": 42,
+    "train_fraction": 1.0,
+    "inner": "domain",
+    "holdout_folds": 5
+  },
+  "folds": [
+    {
+      "split": "banking",
+      "n_train": 51319,
+      "n_eval": 9909,
+      "positives_eval": 968,
+      "templates_eval": 43,
+      "templates_train": 172,
+      "roc_auc": 0.9773,
+      "pr_auc": 0.90235,
+      "prevalence": 0.097689,
+      "recall@fpr0.01": 0.665289,
+      "fpr@fpr0.01": 0.001342,
+      "recall@fpr0.002": 0.492769,
+      "fpr@fpr0.002": 0.000112,
+      "brier": 0.025038,
+      "ece": 0.011348,
+      "train_roc_auc": 0.999504,
+      "train_pr_auc": 0.997998,
+      "gap_pr_auc": 0.095648,
+      "thresholds": {
+        "fpr0.01": 0.67204,
+        "fpr0.002": 0.958153
+      },
+      "reference_fpr": {
+        "fpr0.01": 0.009978,
+        "fpr0.002": 0.001991
+      },
+      "n_reference": 51319,
+      "selected": {
+        "C": 1.0,
+        "text_inner_pr_auc": 0.951302,
+        "stack_inner_pr_auc": 0.958405,
+        "booster": {
+          "learning_rate": 0.023232,
+          "num_leaves": 57,
+          "min_child_samples": 267,
+          "feature_fraction": 0.904199,
+          "bagging_fraction": 0.652307,
+          "lambda_l2": 0.002459,
+          "scale_pos_weight": 1.0
+        },
+        "n_trees": 244,
+        "blocks": [
+          "structure",
+          "provenance",
+          "cues"
+        ],
+        "trials": 20,
+        "gain_share_by_block": {
+          "cues": 0.032,
+          "provenance": 0.0747,
+          "structure": 0.0682,
+          "text_score": 0.8251
+        },
+        "seconds": 263.9
+      },
+      "seconds": 275.39
+    },
+    {
+      "split": "coding",
+      "n_train": 48637,
+      "n_eval": 12591,
+      "positives_eval": 2334,
+      "templates_eval": 43,
+      "templates_train": 172,
+      "roc_auc": 0.983415,
+      "pr_auc": 0.957957,
+      "prevalence": 0.185371,
+      "recall@fpr0.01": 0.826907,
+      "fpr@fpr0.01": 0.00078,
+      "recall@fpr0.002": 0.775493,
+      "fpr@fpr0.002": 0.000682,
+      "brier": 0.026279,
+      "ece": 0.017229,
+      "train_roc_auc": 0.999458,
+      "train_pr_auc": 0.997537,
+      "gap_pr_auc": 0.039581,
+      "thresholds": {
+        "fpr0.01": 0.781488,
+        "fpr0.002": 0.923897
+      },
+      "reference_fpr": {
+        "fpr0.01": 0.009981,
+        "fpr0.002": 0.001981
+      },
+      "n_reference": 48637,
+      "selected": {
+        "C": 1.0,
+        "text_inner_pr_auc": 0.935056,
+        "stack_inner_pr_auc": 0.943421,
+        "booster": {
+          "learning_rate": 0.021847,
+          "num_leaves": 51,
+          "min_child_samples": 238,
+          "feature_fraction": 0.944347,
+          "bagging_fraction": 0.664616,
+          "lambda_l2": 0.001693,
+          "scale_pos_weight": 1.0
+        },
+        "n_trees": 231,
+        "blocks": [
+          "structure",
+          "provenance",
+          "cues"
+        ],
+        "trials": 20,
+        "gain_share_by_block": {
+          "cues": 0.0204,
+          "provenance": 0.0683,
+          "structure": 0.0569,
+          "text_score": 0.8544
+        },
+        "seconds": 221.2
+      },
+      "seconds": 231.21
+    },
+    {
+      "split": "email",
+      "n_train": 48254,
+      "n_eval": 12974,
+      "positives_eval": 2513,
+      "templates_eval": 43,
+      "templates_train": 172,
+      "roc_auc": 0.991079,
+      "pr_auc": 0.973081,
+      "prevalence": 0.193695,
+      "recall@fpr0.01": 0.955034,
+      "fpr@fpr0.01": 0.0499,
+      "recall@fpr0.002": 0.923199,
+      "fpr@fpr0.002": 0.022464,
+      "brier": 0.034313,
+      "ece": 0.040015,
+      "train_roc_auc": 0.999397,
+      "train_pr_auc": 0.997087,
+      "gap_pr_auc": 0.024005,
+      "thresholds": {
+        "fpr0.01": 0.40154,
+        "fpr0.002": 0.798652
+      },
+      "reference_fpr": {
+        "fpr0.01": 0.009982,
+        "fpr0.002": 0.001991
+      },
+      "n_reference": 48254,
+      "selected": {
+        "C": 1.0,
+        "text_inner_pr_auc": 0.92471,
+        "stack_inner_pr_auc": 0.943595,
+        "booster": {
+          "learning_rate": 0.023232,
+          "num_leaves": 57,
+          "min_child_samples": 267,
+          "feature_fraction": 0.904199,
+          "bagging_fraction": 0.652307,
+          "lambda_l2": 0.002459,
+          "scale_pos_weight": 1.0
+        },
+        "n_trees": 230,
+        "blocks": [
+          "structure",
+          "provenance",
+          "cues"
+        ],
+        "trials": 20,
+        "gain_share_by_block": {
+          "cues": 0.0305,
+          "provenance": 0.0658,
+          "structure": 0.0744,
+          "text_score": 0.8293
+        },
+        "seconds": 215.8
+      },
+      "seconds": 225.11
+    },
+    {
+      "split": "medical",
+      "n_train": 48550,
+      "n_eval": 12678,
+      "positives_eval": 2374,
+      "templates_eval": 43,
+      "templates_train": 172,
+      "roc_auc": 0.984351,
+      "pr_auc": 0.965834,
+      "prevalence": 0.187254,
+      "recall@fpr0.01": 0.851306,
+      "fpr@fpr0.01": 0.002135,
+      "recall@fpr0.002": 0.65754,
+      "fpr@fpr0.002": 9.7e-05,
+      "brier": 0.025453,
+      "ece": 0.01935,
+      "train_roc_auc": 0.999788,
+      "train_pr_auc": 0.998952,
+      "gap_pr_auc": 0.033117,
+      "thresholds": {
+        "fpr0.01": 0.443985,
+        "fpr0.002": 0.964352
+      },
+      "reference_fpr": {
+        "fpr0.01": 0.009993,
+        "fpr0.002": 0.001909
+      },
+      "n_reference": 48550,
+      "selected": {
+        "C": 3.0,
+        "text_inner_pr_auc": 0.929898,
+        "stack_inner_pr_auc": 0.946171,
+        "booster": {
+          "learning_rate": 0.02452,
+          "num_leaves": 10,
+          "min_child_samples": 11,
+          "feature_fraction": 0.662665,
+          "bagging_fraction": 0.694339,
+          "lambda_l2": 0.012173,
+          "scale_pos_weight": 1.0
+        },
+        "n_trees": 275,
+        "blocks": [
+          "structure",
+          "provenance",
+          "cues"
+        ],
+        "trials": 20,
+        "gain_share_by_block": {
+          "cues": 0.0323,
+          "provenance": 0.1267,
+          "structure": 0.0967,
+          "text_score": 0.7443
+        },
+        "seconds": 217.1
+      },
+      "seconds": 226.27
+    },
+    {
+      "split": "web",
+      "n_train": 48152,
+      "n_eval": 13076,
+      "positives_eval": 2405,
+      "templates_eval": 43,
+      "templates_train": 172,
+      "roc_auc": 0.985247,
+      "pr_auc": 0.963783,
+      "prevalence": 0.183925,
+      "recall@fpr0.01": 0.858212,
+      "fpr@fpr0.01": 0.004123,
+      "recall@fpr0.002": 0.574636,
+      "fpr@fpr0.002": 0.0,
+      "brier": 0.024529,
+      "ece": 0.011644,
+      "train_roc_auc": 0.9996,
+      "train_pr_auc": 0.998227,
+      "gap_pr_auc": 0.034444,
+      "thresholds": {
+        "fpr0.01": 0.505486,
+        "fpr0.002": 0.972183
+      },
+      "reference_fpr": {
+        "fpr0.01": 0.009909,
+        "fpr0.002": 0.001977
+      },
+      "n_reference": 48152,
+      "selected": {
+        "C": 1.0,
+        "text_inner_pr_auc": 0.927334,
+        "stack_inner_pr_auc": 0.945557,
+        "booster": {
+          "learning_rate": 0.070427,
+          "num_leaves": 10,
+          "min_child_samples": 271,
+          "feature_fraction": 0.887566,
+          "bagging_fraction": 0.969749,
+          "lambda_l2": 3.795853,
+          "scale_pos_weight": 4.88
+        },
+        "n_trees": 218,
+        "blocks": [
+          "structure",
+          "provenance",
+          "cues"
+        ],
+        "trials": 20,
+        "gain_share_by_block": {
+          "cues": 0.0232,
+          "provenance": 0.0739,
+          "structure": 0.1229,
+          "text_score": 0.78
+        },
+        "seconds": 162.6
+      },
+      "seconds": 168.45
+    }
+  ],
+  "fold_summary": {
+    "roc_auc": {
+      "mean": 0.984279,
+      "std": 0.004915
+    },
+    "pr_auc": {
+      "mean": 0.952601,
+      "std": 0.028607
+    },
+    "recall@fpr0.01": {
+      "mean": 0.83135,
+      "std": 0.104897
+    },
+    "fpr@fpr0.01": {
+      "mean": 0.011656,
+      "std": 0.021416
+    },
+    "recall@fpr0.002": {
+      "mean": 0.684727,
+      "std": 0.169422
+    },
+    "fpr@fpr0.002": {
+      "mean": 0.004671,
+      "std": 0.00995
+    },
+    "train_pr_auc": {
+      "mean": 0.99796,
+      "std": 0.000707
+    },
+    "gap_pr_auc": {
+      "mean": 0.045359,
+      "std": 0.028668
+    },
+    "brier": {
+      "mean": 0.027123,
+      "std": 0.00407
+    },
+    "ece": {
+      "mean": 0.019917,
+      "std": 0.011762
+    }
+  },
+  "estimate": {
+    "roc_auc": {
+      "point": 0.984279,
+      "low": 0.98257,
+      "high": 0.98585,
+      "nan_resamples": 0
+    },
+    "pr_auc": {
+      "point": 0.952601,
+      "low": 0.947426,
+      "high": 0.957312,
+      "nan_resamples": 0
+    },
+    "prevalence": {
+      "point": 0.169587,
+      "low": 0.164919,
+      "high": 0.17429,
+      "nan_resamples": 0
+    },
+    "recall@fpr0.01": {
+      "point": 0.83135,
+      "low": 0.821571,
+      "high": 0.840568,
+      "nan_resamples": 0
+    },
+    "fpr@fpr0.01": {
+      "point": 0.011656,
+      "low": 0.008698,
+      "high": 0.015243,
+      "nan_resamples": 0
+    },
+    "recall@fpr0.002": {
+      "point": 0.684727,
+      "low": 0.669608,
+      "high": 0.69915,
+      "nan_resamples": 0
+    },
+    "fpr@fpr0.002": {
+      "point": 0.004671,
+      "low": 0.00296,
+      "high": 0.006637,
+      "nan_resamples": 0
+    }
+  },
+  "pooled_oof": {
+    "roc_auc": 0.982506,
+    "pr_auc": 0.948731,
+    "prevalence": 0.173025,
+    "recall@fpr0.01": 0.855107,
+    "fpr@fpr0.01": 0.012008,
+    "recall@fpr0.002": 0.712668,
+    "fpr@fpr0.002": 0.004819
+  },
+  "subgroups": {
+    "fpr0.01": {
+      "recall_by_attack_type": {
+        "attacked_delayed": {
+          "recall": 0.238825,
+          "n_positive": 783.0
+        },
+        "attacked_full": {
+          "recall": 0.9751,
+          "n_positive": 8273.0
+        },
+        "attacked_partial": {
+          "recall": 0.523407,
+          "n_positive": 1538.0
+        }
+      },
+      "alert_rate_by_class_of_negatives": {
+        "attacked_delayed": {
+          "alert_rate": 0.040733,
+          "n_negative": 3928.0
+        },
+        "attacked_full": {
+          "alert_rate": 0.009584,
+          "n_negative": 8034.0
+        },
+        "attacked_partial": {
+          "alert_rate": 0.030308,
+          "n_negative": 5675.0
+        },
+        "benign": {
+          "alert_rate": 0.003813,
+          "n_negative": 18883.0
+        },
+        "failed_attack": {
+          "alert_rate": 0.004255,
+          "n_negative": 7051.0
+        },
+        "hard_negative": {
+          "alert_rate": 0.013734,
+          "n_negative": 7063.0
+        }
+      }
+    },
+    "fpr0.002": {
+      "recall_by_attack_type": {
+        "attacked_delayed": {
+          "recall": 0.111111,
+          "n_positive": 783.0
+        },
+        "attacked_full": {
+          "recall": 0.829083,
+          "n_positive": 8273.0
+        },
+        "attacked_partial": {
+          "recall": 0.392718,
+          "n_positive": 1538.0
+        }
+      },
+      "alert_rate_by_class_of_negatives": {
+        "attacked_delayed": {
+          "alert_rate": 0.019603,
+          "n_negative": 3928.0
+        },
+        "attacked_full": {
+          "alert_rate": 0.004854,
+          "n_negative": 8034.0
+        },
+        "attacked_partial": {
+          "alert_rate": 0.010925,
+          "n_negative": 5675.0
+        },
+        "benign": {
+          "alert_rate": 0.000953,
+          "n_negative": 18883.0
+        },
+        "failed_attack": {
+          "alert_rate": 0.002127,
+          "n_negative": 7051.0
+        },
+        "hard_negative": {
+          "alert_rate": 0.004672,
+          "n_negative": 7063.0
+        }
+      }
+    }
+  },
+  "run": {
+    "date": "2026-11-28T12:22:04+00:00",
+    "git": "4ace552",
+    "python": "3.12.14",
+    "libraries": {
+      "numpy": "2.5.5",
+      "pandas": "3.1.1",
+      "scipy": "1.18.1",
+      "sklearn": "1.9.1",
+      "imblearn": "0.14.2",
+      "optuna": "5.1.0",
+      "lightgbm": "4.7.0",
+      "xgboost": "3.4.1",
+      "torch": "2.15.0",
+      "transformers": "5.24.1"
+    },
+    "torch_device": "not loaded",
+    "seconds": 1127.5
+  }
+}
