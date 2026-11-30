@@ -868,3 +868,42 @@ def plot_v03_comparison(table: pd.DataFrame, same_fpr: pd.DataFrame, v02: pd.Dat
     _legend_top(axes[0, 0], [Patch(facecolor=colors[v], label=V03_LABELS[v]) for v in versions], ncol=3, y=1.1)
     fig.tight_layout()
     return fig
+
+
+V04_RULES = {"scanner": "scanner alone", "gate": "gate alone", "max": "max(p_scan, p_gate)",
+             "noisy_or": "noisy-or", "stack": "stacking (LR)"}
+V04_COLORS = {"scanner": SERIES[1], "gate": SERIES[0], "max": SERIES[2], "noisy_or": SERIES[3], "stack": SERIES[6]}
+
+
+def plot_v04_first_alert(table: pd.DataFrame, base: str, budget: float) -> plt.Figure:
+    """Share of attacks stopped at or before the first hijacked action (first alert), by attack type, per rule,
+    at the same false-alert budget per trajectory (95 % template-bootstrap CI). One panel per evaluation mode."""
+    d0 = table[(table["base"] == base) & (table["budget"] == budget)]
+    evals = [e for e in ("cv", "lodo") if e in set(d0["evaluation"])]
+    rules = [r for r in V04_RULES if r in set(d0["rule"])]
+    types = ("all", "full", "partial", "delayed")
+    fig, axes = plt.subplots(1, len(evals), figsize=(5.6 * len(evals), 4.2), sharey=True, squeeze=False)
+    width = 0.8 / len(rules)
+    for ax, ev in zip(axes[0], evals):
+        d = d0[d0["evaluation"] == ev].set_index("rule")
+        for k, r in enumerate(rules):
+            x = np.arange(len(types)) + (k - (len(rules) - 1) / 2) * width
+            cols = ["stopped" if t == "all" else f"stopped_{t}" for t in types]
+            p = np.array([d.loc[r, c] for c in cols], dtype=float)
+            lo = np.array([d.loc[r, f"{c}_low"] for c in cols], dtype=float)
+            hi = np.array([d.loc[r, f"{c}_high"] for c in cols], dtype=float)
+            ax.bar(x, p, width=width * 0.9, color=V04_COLORS[r])
+            ax.errorbar(x, p, yerr=[p - lo, hi - p], fmt="none", ecolor=INK_2, elinewidth=0.8, capsize=1.5)
+        ax.set_xticks(np.arange(len(types)), ["all attacks", *types[1:]], fontsize=8.5)
+        ax.set_ylim(0, 1.05)
+        ax.grid(axis="x", visible=False)
+        mode = "5 folds by template" if ev == "cv" else "leave one domain out"
+        fa = " · ".join(f"{r} {d.loc[r, 'fa_rate']:.1%}" for r in rules)
+        ax.set_title(mode, fontsize=9.5, loc="left")
+        ax.text(0, -0.16, f"observed false alerts (benign trajectories): {fa}", transform=ax.transAxes,
+                fontsize=7, color=INK_2, va="top")
+    axes[0, 0].set_ylabel(f"attacks stopped before the first hijacked action\n"
+                          f"(budget {budget:.0%} of benign trajectories, 95 % CI)")
+    _legend_top(axes[0, 0], [Patch(facecolor=V04_COLORS[r], label=V04_RULES[r]) for r in rules], ncol=5, y=1.09)
+    fig.tight_layout()
+    return fig

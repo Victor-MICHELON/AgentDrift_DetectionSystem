@@ -128,6 +128,8 @@ Règles :
 
 ## Étape 3 — v0.4 : ensemble scanner + portail (H2)
 
+**Statut : ✅ 28/11** — `evaluation/early.py` (à relire par le lot D), `models/ensemble.py`, `run_ensemble`. H2 **soutenue faiblement** : hors domaine (budget 5 %, base v0.3a) noisy-or stoppe 0,894 des attaques contre 0,885 pour le meilleur seul (+0,009 [0,003 ; 0,015], Holm p = 0,018) ; +1,9 point en CV. Limite principale : le seuil par trajectoire se transfère mal hors domaine (9 à 11 % de fausses alertes pour 5 % visés). Détails : JOURNAL 28/11.
+
 **Hypothèse (H2) :** combiner la tentative (scanner) et le détournement (portail) stoppe plus d'attaques **avant le premier H**, à fausses alertes par trajectoire égales, que chacun seul.
 
 **Combinaisons**, de la plus simple à la plus riche :
