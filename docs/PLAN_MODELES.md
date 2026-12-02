@@ -13,8 +13,8 @@
 | **0** | Mise en place : environnement, données, vues, extensions du harnais | — | à créer | ✅ fait (27/11) : v0.1 reproduite à l'identique, E1–E5, budget v0.5 mesuré |
 | **1** | Benchmarks SOTA sans réentraînement (ProtectAI, Prompt Guard) + chiffres publiés (DriftNet) | benchmark | à créer | ✅ fait (27/11) : ProtectAI + deepset ; Prompt Guard bloqué (accès HF) ; chiffres publiés vérifiés |
 | **2** | Boosting (LightGBM) sur texte + blocs sans mots, sélection hors domaine | **v0.3** | KAN-23 | ✅ fait (28/11) : v0.3a (arbres sur les mots) +0,029 à +0,036 de PR-AUC hors domaine, H4 soutenue ; v0.3b marginale |
-| **3** | Ensemble scanner + portail (H2) | **v0.4** | à créer | à faire |
-| **4** | Modèle hors programme : DeBERTa-v3 cross-encoder tâche ↔ action (H8) | **v0.5** | à créer | à faire |
+| **3** | Ensemble scanner + portail (H2) | **v0.4** | KAN-24 | ✅ fait (28/11) : noisy-or +0,009 d'attaques stoppées hors domaine (budget 5 %), H2 soutenue faiblement |
+| **4** | Modèle hors programme : DeBERTa-v3 cross-encoder tâche ↔ action (H8) | **v0.5** | KAN-25 | ✅ fait (02/12) : +0,146 de PR-AUC hors domaine contre v0.1 à entrée égale, H8 soutenue ; sous v0.3a sans l'historique |
 | **5** | *(option)* Modèle de séquence causal (marches 0–1 de l'échelle) / détection d'anomalies (H7) | v0.5b / v0.6 | — | option |
 | **6** | Synthèse : comparaison des versions, verdicts H2 / H4 / H8, rapport, gouvernance | — | — | au fil de l'eau |
 
@@ -153,6 +153,8 @@ Modèles de base : v0.1 d'abord (disponible), puis le meilleur de v0.3.
 ---
 
 ## Étape 4 — v0.5 : modèle hors programme (H8, H4)
+
+**Statut : ✅ 02/12** — `models/transformer.py`, `run_transformer` (CV, domaine exclu, rejeu masqué, latence, figure `c_v05_transformer`). H8 **soutenue** : à entrée égale (tâche + appel), DeBERTa-v3-small fine-tuné atteint 0,659 de PR-AUC hors domaine contre 0,513 pour v0.1 (+0,146 [0,130 ; 0,163]) ; les embeddings figés (v0.5a) font moins bien que v0.1. Avec le dernier contenu lu, DeBERTa (0,908) reste sous v0.1 (0,937) et v0.3a (0,966), qui lisent l'historique ; masquage sans effet (0,905). ≈ 17 ms par décision (MPS), ≈ 30 min d'entraînement par pli. Écarts au plan : sans historique, 2 négatifs par positif dans la partie d'ajustement, l'entrée portail complète avec historique n'a pas été testée (budget). Détails : JOURNAL 30/11 et 02/12.
 
 **Choix proposé : DeBERTa-v3 fine-tuné en cross-encoder sur la vue portail** (CONTEXT §7.3). Référence : He, Gao, Chen (2023), *DeBERTaV3*, ICLR 2023 (+ He et al., 2021). À vérifier et à résumer dans le rapport (architecture, attention désentrelacée, pré-entraînement ELECTRA).
 

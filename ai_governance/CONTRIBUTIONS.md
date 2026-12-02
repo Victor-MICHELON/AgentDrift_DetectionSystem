@@ -29,7 +29,7 @@
 | Student | PROMPT_LOG entries | AI_AUDIT entries |
 |---|---|---|
 | Oscar DUJARDIN | | |
-| Bertrand MAIGRE | | A6 |
+| Bertrand MAIGRE | P2 | A6 |
 | Victor MICHELON | | |
 | Jean-Baptiste PASTEAU | | |
 

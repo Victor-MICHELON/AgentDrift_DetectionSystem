@@ -455,3 +455,17 @@ def test_comparison_without_reference_has_no_difference_columns(data):
            "data": {"text": "anon", "rows": len(oof), "prevalence": 0.1},
            "config": {"target_fpr": [0.01, 0.002], "bootstrap": {"n_resamples": 50, "seed": 42}}, **met}
     assert not [c for c in comparison_rows([(rep, oof)]).columns if c.startswith("delta_")]
+
+
+def test_resume_reuses_finished_splits(tmp_path, monkeypatch):
+    """A rerun with the same resume directory reloads the finished splits instead of refitting them."""
+    from tests.test_boosting import toy_view
+    df, folds = toy_view()
+    c = cfg()
+    data = E.make_dataset(df, "gate", c, folds)
+    oof, met = E.run_view(c, data, resume_dir=tmp_path)
+    assert len(list(tmp_path.glob("*.pkl"))) == len(met["folds"])
+    monkeypatch.setattr(E, "fit_fold", lambda *a, **k: (_ for _ in ()).throw(AssertionError("refit")))
+    oof2, met2 = E.run_view(c, data, resume_dir=tmp_path)
+    pd.testing.assert_frame_equal(oof, oof2)
+    assert [f["pr_auc"] for f in met["folds"]] == [f["pr_auc"] for f in met2["folds"]]

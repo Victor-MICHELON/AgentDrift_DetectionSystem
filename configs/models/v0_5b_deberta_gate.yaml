@@ -1,0 +1,21 @@
+# v0.5b — DeBERTa-v3-small fine-tuned as a cross-encoder, input "gate" (Lot C step 4, H8). models/transformer.py.
+# One fine-tuning per outer split on 4/5 of the training rows (at most 2 negatives per positive: budget, JOURNAL 30/11); best epoch, Platt and thresholds on the grouped
+# holdout (E2, threshold_source: holdout). Train rows are not rescored (score_train: false, budget).
+version: v0_5b_deberta_gate
+kind: model
+description: DeBERTa-v3-small cross-encoder on task [SEP] call [SEP] last content, max 192 tokens, holdout early stopping.
+views: [gate]
+text: anon
+include_thought: false
+columns: [task, proposed_call_tool, proposed_call_args, last_content]
+uses_position: false
+evaluation: cv
+model:
+  factory: agentdrift.models.transformer:deberta_classifier
+  params: {input: gate, max_length: 192, epochs: 2, batch_size: 16, lr: 3.0e-5, neg_ratio: 2.0, seed: 42}
+threshold_source: holdout
+holdout_folds: 5
+score_train: false
+target_fpr: [0.01, 0.002]
+bootstrap: {n_resamples: 2000, seed: 42}
+seed: 42

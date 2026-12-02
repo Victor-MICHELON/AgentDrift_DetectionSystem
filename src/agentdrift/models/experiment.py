@@ -83,7 +83,9 @@ import importlib
 import inspect
 import json
 import logging
+import pickle
 import platform
+import shutil
 import subprocess
 import tempfile
 import time
@@ -98,7 +100,7 @@ import pandas as pd
 import yaml
 from sklearn.base import clone
 
-from agentdrift.config import ROOT, RUNS, load_config
+from agentdrift.config import INTERIM, ROOT, RUNS, load_config
 from agentdrift.evaluation.bootstrap import bucket_counts, interval, metrics_from_counts, point_estimate
 from agentdrift.evaluation.metrics import calibration_metrics, is_probability
 from agentdrift.features.views import (
@@ -149,6 +151,8 @@ class ExperimentConfig:
     train_fraction: float = 1.0
     inner: str = "template"
     holdout_folds: int = 5
+    score_train: bool = True   # False: no train metrics (rescoring every training row costs ~7 min per split for a
+                               # fine-tuned transformer, Lot C v0.5); train_pr_auc / gap_pr_auc are then None
 
     def __post_init__(self) -> None:
         checks = [
@@ -621,20 +625,40 @@ def subsample_templates(meta: pd.DataFrame, train: np.ndarray, fraction: float, 
     return train[np.isin(tpl, keep)]
 
 
-def run_view(cfg: ExperimentConfig, data: Dataset, cache_dir: Path | str | None = None) -> tuple[pd.DataFrame, dict]:
-    """Out-of-fold predictions and metrics of one view under the config's evaluation mode."""
+FOLD_CACHE = INTERIM / "fold_cache"
+
+
+def fold_cache_dir(cfg: ExperimentConfig, view: str) -> Path:
+    """Per-split checkpoints of one run, keyed by the whole config and the view (long runs, KAN-25)."""
+    key = hashlib.sha256(json.dumps([asdict(cfg), view], sort_keys=True, default=str).encode())
+    return FOLD_CACHE / f"{cfg.version}__{view}__{cfg.evaluation}__{key.hexdigest()[:12]}"
+
+
+def run_view(cfg: ExperimentConfig, data: Dataset, cache_dir: Path | str | None = None,
+             resume_dir: Path | None = None) -> tuple[pd.DataFrame, dict]:
+    """Out-of-fold predictions and metrics of one view under the config's evaluation mode.
+
+    With `resume_dir`, each finished split is pickled there and reloaded on a rerun: the splits are independent (the
+    seeds depend on the split index only), so a crashed run resumes at the split it was on."""
     set_seed(cfg.seed)
     names = [_target_name(f) for f in cfg.target_fpr]
     parts, folds = [], []
     for i, (split, train, ev) in enumerate(outer(data.meta, cfg.evaluation)):
+        ckpt = None if resume_dir is None else Path(resume_dir) / f"{split}.pkl"
+        if ckpt is not None and ckpt.exists():
+            fold, part = pickle.loads(ckpt.read_bytes())
+            folds.append(fold)
+            parts.append(part)
+            log.info("%s %s %s: resumed from %s", cfg.version, data.view, split, ckpt.parent.name)
+            continue
         start = time.perf_counter()
         train = subsample_templates(data.meta, train, cfg.train_fraction, cfg.seed + i)
         est, ref, ref_y = fit_fold(cfg, data, train, cfg.seed, cache_dir)
         thr = {n: threshold_at_fpr(ref[ref_y == 0], f) for n, f in zip(names, cfg.target_fpr)}
         s_ev = score(est, data.X.iloc[ev])
-        s_tr = score(est, data.X.iloc[train])
         m_ev = point_estimate(s_ev, data.y[ev], thresholds=thr)
-        m_tr = point_estimate(s_tr, data.y[train])
+        m_tr = (point_estimate(score(est, data.X.iloc[train]), data.y[train]) if cfg.score_train
+                else {"roc_auc": np.nan, "pr_auc": np.nan})
         calib = (calibration_metrics(s_ev, data.y[ev]) if is_probability(s_ev)
                  else {"brier": None, "ece": None})
         folds.append({
@@ -658,6 +682,9 @@ def run_view(cfg: ExperimentConfig, data: Dataset, cache_dir: Path | str | None 
         for n in names:
             part[f"thr@{n}"] = thr[n]
         parts.append(part)
+        if ckpt is not None:
+            ckpt.parent.mkdir(parents=True, exist_ok=True)
+            ckpt.write_bytes(pickle.dumps((folds[-1], part)))
         log.info("%s %s %s: PR-AUC %.3f (%.1fs)", cfg.version, data.view, split, m_ev["pr_auc"], folds[-1]["seconds"])
 
     oof = pd.concat(parts, ignore_index=True)
@@ -717,8 +744,9 @@ def run_info(seconds: float) -> dict:
 
 
 def run_experiment(cfg: ExperimentConfig, views: list[str] | None = None, out_root: Path = RUNS,
-                   write: bool = True) -> dict[str, dict]:
-    """Run the config on each view; write oof.parquet + metrics.json per view. Returns the metrics by view."""
+                   write: bool = True, resume: bool = False) -> dict[str, dict]:
+    """Run the config on each view; write oof.parquet + metrics.json per view. Returns the metrics by view.
+    `resume`: checkpoint each split (fold_cache_dir) and reuse those of a crashed run; removed once written."""
     folds = load_folds()
     fingerprints = folds_fingerprints(folds)
     results = {}
@@ -727,7 +755,8 @@ def run_experiment(cfg: ExperimentConfig, views: list[str] | None = None, out_ro
         for view in views or cfg.views:
             start = time.perf_counter()
             data = load_dataset(view, cfg)
-            oof, metrics = run_view(cfg, data, cache_dir)
+            resume_dir = fold_cache_dir(cfg, view) if resume else None
+            oof, metrics = run_view(cfg, data, cache_dir, resume_dir)
             report = {
                 "version": cfg.version, "kind": cfg.kind, "description": cfg.description, "view": view,
                 "evaluation": cfg.evaluation, "seed": cfg.seed,
@@ -745,5 +774,7 @@ def run_experiment(cfg: ExperimentConfig, views: list[str] | None = None, out_ro
                 out.mkdir(parents=True, exist_ok=True)
                 oof.to_parquet(out / "oof.parquet", index=False)
                 (out / "metrics.json").write_text(json.dumps(report, indent=2))
+                if resume_dir is not None:
+                    shutil.rmtree(resume_dir, ignore_errors=True)
             results[view] = report
     return results

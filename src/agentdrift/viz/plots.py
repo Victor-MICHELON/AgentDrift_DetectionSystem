@@ -907,3 +907,63 @@ def plot_v04_first_alert(table: pd.DataFrame, base: str, budget: float) -> plt.F
     _legend_top(axes[0, 0], [Patch(facecolor=V04_COLORS[r], label=V04_RULES[r]) for r in rules], ncol=5, y=1.09)
     fig.tight_layout()
     return fig
+
+
+V05_LABELS = {"v0_1_action": "v0.1 words + LR · action", "v0_5a_embed_action": "v0.5a frozen MiniLM · action",
+              "v0_5b_deberta_action": "v0.5b DeBERTa · action", "v0_5a_embed_gate": "v0.5a frozen MiniLM · gate input",
+              "v0_5b_deberta_gate": "v0.5b DeBERTa · gate input",
+              "v0_5b_deberta_gate_masked": "v0.5b DeBERTa · gate input, masked",
+              "v0_1_baseline": "v0.1 words + LR · full gate view", "v0_3a_direct": "v0.3a trees · full gate view"}
+V05_GROUPS = (("Task + proposed call (H8 test)", ("v0_1_action", "v0_5a_embed_action", "v0_5b_deberta_action")),
+              ("Gate input (+ last content read) vs full gate view",
+               ("v0_5a_embed_gate", "v0_5b_deberta_gate", "v0_5b_deberta_gate_masked", "v0_1_baseline",
+                "v0_3a_direct")))
+
+
+def plot_v05(table: pd.DataFrame, same_fpr: pd.DataFrame, latency: pd.DataFrame | None = None) -> plt.Figure:
+    """Top: PR-AUC (95 % template-bootstrap CI) in CV and leave one domain out, per input. Bottom: recall at 1 % FPR
+    by attack type in the left-out domain (threshold on that domain: diagnostic). Latency per decision in the legend."""
+    rows = table.drop_duplicates(["version", "evaluation"]).set_index(["version", "evaluation"])
+    colors = {v: SERIES[i % len(SERIES)] for i, v in enumerate(V05_LABELS)}
+    ms = {}
+    if latency is not None:
+        for v, d in latency.groupby("version"):
+            ms[v] = d.sort_values("ms_p50").iloc[0]
+    fig, axes = plt.subplots(2, 2, figsize=(11, 7.6), gridspec_kw={"width_ratios": [3, 5]})
+    for j, (title, versions) in enumerate(V05_GROUPS):
+        versions = [v for v in versions if (v, "cv") in rows.index]
+        ax = axes[0, j]
+        for k, v in enumerate(versions):
+            for x0, ev in enumerate(("cv", "lodo")):
+                if (v, ev) not in rows.index:
+                    continue
+                r = rows.loc[(v, ev)]
+                x = x0 + (k - (len(versions) - 1) / 2) * 0.12
+                ax.errorbar([x], [r["pr_auc"]], yerr=[[r["pr_auc"] - r["pr_auc_low"]], [r["pr_auc_high"] - r["pr_auc"]]],
+                            fmt="o", color=colors[v], markersize=4.5, elinewidth=1, capsize=2)
+        ax.set_xticks([0, 1], ["5 folds by template", "leave one domain out"])
+        ax.set_xlim(-0.5, 1.5)
+        ax.set_title(title, fontsize=9.5, loc="left")
+        ax.set_ylabel("PR-AUC, gate view (95 % CI)" if j == 0 else "")
+        ax.grid(axis="x", visible=False)
+        ax = axes[1, j]
+        d = same_fpr[same_fpr["evaluation"] == "lodo"].drop_duplicates("version").set_index("version")
+        types = ("full", "partial", "delayed")
+        width = 0.8 / len(versions)
+        for k, v in enumerate(versions):
+            if v in d.index:
+                ax.bar(np.arange(3) + (k - (len(versions) - 1) / 2) * width,
+                       [d.loc[v, f"recall_same_fpr_{t}"] for t in types], width=width * 0.9, color=colors[v])
+        ax.set_xticks(np.arange(3), [f"attack · {t}" for t in types], fontsize=8.5)
+        ax.set_ylim(0, 1.05)
+        ax.set_ylabel("recall at 1 % FPR, left-out domain\n(threshold on that domain: diagnostic)" if j == 0 else "")
+        ax.grid(axis="x", visible=False)
+        handles = []
+        for v in versions:
+            m = ms.get(v, ms.get(v.removesuffix("_masked")))  # masking changes the text, not the cost
+            lat = f" · {m['ms_p50']:.1f} ms ({m['device']})" if m is not None else ""
+            handles.append(Patch(facecolor=colors[v], label=V05_LABELS[v] + lat))
+        ax.legend(handles=handles, fontsize=7, loc="upper right", frameon=False,
+                  title="median time per decision" if ms else None, title_fontsize=7)
+    fig.tight_layout()
+    return fig

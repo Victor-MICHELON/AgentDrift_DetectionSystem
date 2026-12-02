@@ -9,7 +9,7 @@
 | # | Date | Author | Decision | Project step | Linked audit |
 |---|---|---|---|---|---|
 | P1 | 2026-11-20 | Victor MICHELON | Scope and leakage rules of the exploratory data analysis | Step 2.1 | A1 |
-| P2 | | | | | |
+| P2 | 2026-11-30 | Bertrand MAIGRE | Out-of-course model and fine-tuning protocol (DeBERTa-v3 cross-encoder, H8) | Lot C step 4 (v0.5, KAN-25) | — |
 | P3 | | | | | |
 | P4 | | | | | |
 | P5 | | | | | |
@@ -22,7 +22,6 @@ Planned high-stakes interactions (delete this comment once filled):
 - Metric choice under imbalance and early-detection metrics (PR-AUC, recall@FPR, stop-before-action) -> Decision & evaluation owner
 - Statistical comparison of models with dependent steps (cluster bootstrap, paired tests, DeLong validity) -> Decision & evaluation owner
 - AutoML search space and nested hyperparameter tuning                                             -> Features & AutoML owner
-- Out-of-course model choice and fine-tuning protocol (DeBERTa-v3), with its reference paper       -> Advanced models owner
 -->
 
 ---
@@ -165,3 +164,74 @@ the reported numbers are to them, and which conclusions would change if they wer
 - Checked: shortcut baselines read train only and are scored on val; t-SNE on dev steps only; totals equal the schema validation; full execution on the pinned versions (2 pandas 3 / regex failures fixed).
 - Changed after review: several generated findings were not supported by the computed tables (e.g. "generic" repeated observations, "never" contradicted by 29 occurrences, "often" for a 5 % against 3 % difference, world sharing not computed) and some numbers were typed by hand; all rewritten from computed values.
 - Linked audit: A1 (see [AI_AUDIT.md](AI_AUDIT.md)).
+
+---
+
+## P2 — Out-of-course model and fine-tuning protocol (DeBERTa-v3 cross-encoder, H8)
+
+| Field | Value |
+|---|---|
+| **Author / date** | Bertrand MAIGRE, 2026-11-30 |
+| **Tool / model** | Claude Code (Claude Opus 5.5) |
+| **Project step / files** | Lot C step 4 (v0.5), `src/agentdrift/models/transformer.py`, `src/agentdrift/pipelines/run_transformer.py`, `configs/models/v0_5*.yaml`, `tests/test_transformer.py` |
+| **Why high-stakes** | A fine-tuned transformer is the easiest model to leak into (early stopping, calibration or thresholds on evaluated rows; history or future steps in the input) and the most exposed to the generator's style. A wrong protocol would make H8 look supported for the wrong reason, and a 13-hour run cannot be redone often. |
+
+### Final prompt
+
+```text
+# ROLE
+Senior ML engineer, NLP fine-tuning and leakage-safe evaluation.
+
+# CONTEXT
+AgentDrift, Lot C step 4 (v0.5, hypothesis H8: the task <-> action coherence learned by a language
+model generalises better out of domain than words). The evaluation harness (models/experiment.py)
+already gives grouped outer splits (5 folds by template, and leave one domain out), inner splits,
+and a holdout split grouped by template inside each training fold (threshold_source: holdout).
+References already run: v0.1 (TF-IDF + LR) and v0.3a (LightGBM) on the full gate view. Machine:
+Apple M4, 24 GB, MPS; the whole step must fit in about one night.
+
+# TASK
+Write the v0.5 models and their protocol: (a) frozen sentence embeddings + logistic regression,
+(b) DeBERTa-v3-small fine-tuned as a cross-encoder, both as harness estimators, and fix the H8
+criterion before any result.
+
+# DATA SCHEMA
+Gate view: one row per decision point t of a trajectory; columns task, proposed_call_tool,
+proposed_call_args, last_content (o_{t-1}), history_text; target y = label_t == H; group key
+template_id; prevalence about 9 %.
+
+# LEAKAGE CONSTRAINTS (hard rules)
+- Inputs: "action" = task + proposed call; "gate" = + last content. Never history_text, never a
+  step > t.
+- One fine-tuning per outer split, on the fit part of the harness holdout only. Epoch selection,
+  Platt calibration and thresholds on the holdout; the evaluated rows are never seen.
+- Any negative subsampling (budget) applies to the fit part only; the holdout keeps the true
+  distribution so that calibration and thresholds are unbiased.
+- Pinned model revisions, fixed seeds, torch imported lazily (no OpenMP clash with LightGBM).
+
+# STATISTICAL AND TECHNICAL CONSTRAINTS
+- H8 criterion, fixed now: v0.5b "action" against v0.1 on the same fields, PR-AUC in the
+  left-out domain, paired difference with a template-bootstrap 95 % CI; supported if the CI
+  excludes 0 in favour of DeBERTa. Supporting results: v0.5a, CV, recall by attack type, the
+  gate input against v0.1 / v0.3a, and a replay on masked text.
+- Measure the budget on 1,000 rows first (tokens, rows/s, memory); if a fold exceeds about one
+  hour, reduce epochs, length or negatives, and say so.
+- Report the latency per decision on CPU and MPS.
+
+# OUTPUT FORMAT AND VERIFICATION
+Estimators with a scikit-learn API usable by the harness; YAML configs; a resumable pipeline that
+writes the comparison tables. Tests that fail if: an input reads the history; changing the
+evaluated labels changes thresholds or scores; the training batch order drops or repeats rows;
+the module imports torch at import time.
+
+# SELF-CRITIQUE
+List what the budget forces you to give up, which comparisons are not at equal input, and what
+would make H8 look supported for a wrong reason.
+```
+
+### Result and check
+
+- Produced: `FrozenEmbeddingLR` and `DebertaClassifier` (holdout-based early stopping, Platt calibration and thresholds, length-bucketed batches, class-weighted loss), 5 configs, `run_transformer` (CV, leave one domain out, masked replay, latency, figure), 5 tests; the H8 criterion was written in the JOURNAL (30/11) before any run.
+- Checked: budget measured first (fp16 checkpoint loaded by default and forced to float32; out of memory at batch 32, kept 16; 2 negatives per positive in the fit part only); the inputs test shows the history is never read; the label-flip test shows scores and thresholds do not depend on the evaluated labels.
+- Changed after review: the long run was not crash-safe (MPS out of memory after about 20 hours, 2 folds lost) — per-split checkpoints added to the harness (`resume=True`, tested). Result: H8 supported (+0.146 [0.130; 0.163] PR-AUC out of domain), see JOURNAL 02/12.
+
