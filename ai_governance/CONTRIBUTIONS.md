@@ -9,7 +9,7 @@
 |---|---|---|---|---|
 | **A — Data & protocol** | Data audit, EDA, schema, splits, external dataset adapters | `src/agentdrift/data/`, `src/agentdrift/splits/`, `src/agentdrift/pipelines/run_audit.py`, `run_eda.py`, `run_external.py` | | |
 | **B — Features & AutoML** | Scanner / gate views, text, structural and provenance features, artifact masking, baselines, AutoML | `src/agentdrift/features/`, `models/baselines.py`, `models/automl.py`, `pipelines/run_baseline.py`, `run_automl.py` | | |
-| **C — Advanced models** | Boosting, ensembles, transformer, sequence model, anomaly detection, SOTA benchmarks; harness extensions E1–E3 (inner splits by domain, holdout thresholds, joint view) | `models/boosting.py`, `ensemble.py`, `transformer.py`, `sequence.py`, `anomaly.py`, `sota.py`; extensions in `models/experiment.py` (`tests/test_harness_lot_c.py`) | Bertrand MAIGRE | |
+| **C — Advanced models** | Boosting, ensembles, transformer, SOTA benchmarks, first-alert metrics, Lot C synthesis; harness extensions E1–E3 (inner splits by domain, holdout thresholds, joint view) and per-split resume (sequence model and anomaly detection, optional step 5: not done) | `models/boosting.py`, `ensemble.py`, `transformer.py`, `sota.py`; `evaluation/early.py` (written in Lot C, **to be reviewed by Lot D**); `pipelines/run_sota.py`, `run_boosting.py`, `run_ensemble.py`, `run_transformer.py`, `run_synthesis_c.py`; extensions in `models/experiment.py` (`tests/test_harness_lot_c.py`); `docs/SYNTHESE_MODULE_C.md`; report `sections/lot_c/` | Bertrand MAIGRE | |
 | **D — Decision & evaluation** | Calibration, thresholds, sequential decision, metrics, bootstrap, statistical tests | `src/agentdrift/decision/`, `src/agentdrift/evaluation/`, `pipelines/run_experiment.py` | | |
 | **Shared** | Config, seeding, tests, figures | `config.py`, `utils/`, `viz/`, `tests/` | | |
 
@@ -20,9 +20,9 @@
 | Business scope & problem formalisation | | |
 | Data description & exploration | | |
 | Methodology (splits, leakage, imbalance) | | |
-| Models & hyperparameters | | |
-| Results, statistics & comparison | | |
-| Discussion, limitations, conclusion | | |
+| Models & hyperparameters | Bertrand MAIGRE (advanced models, `sections/lot_c/models.tex`) | |
+| Results, statistics & comparison | Bertrand MAIGRE (advanced models, `sections/lot_c/results.tex`) | |
+| Discussion, limitations, conclusion | Bertrand MAIGRE (advanced models, `sections/lot_c/discussion.tex`) | |
 
 ## Governance entries
 

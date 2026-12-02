@@ -967,3 +967,42 @@ def plot_v05(table: pd.DataFrame, same_fpr: pd.DataFrame, latency: pd.DataFrame 
                   title="median time per decision" if ms else None, title_fontsize=7)
     fig.tight_layout()
     return fig
+
+
+LOT_COLORS = {"B": SERIES[0], "C1": SERIES[7], "C2": SERIES[2], "C4": SERIES[6]}
+LOT_NAMES = {"B": "Lot B references", "C1": "public detectors (step 1)", "C2": "boosting v0.3 (step 2)",
+             "C4": "transformers v0.5 (step 4)"}
+
+
+def plot_lot_c_synthesis(versions: pd.DataFrame) -> plt.Figure:
+    """PR-AUC (95 % CI) of every version, one row per version (with the input it reads), in CV (hollow) and in the
+    left-out domain (filled), one panel per view; a version absent from a view leaves its row empty."""
+    views = [v for v in ("scanner", "gate") if v in set(versions["view"])]
+    order = list(dict.fromkeys(versions["version"]))
+    first = versions.drop_duplicates("version").set_index("version")
+    fig, axes = plt.subplots(1, len(views), figsize=(11, 0.36 * len(order) + 1.6), sharey=True, squeeze=False)
+    for ax, view in zip(axes[0], views):
+        d = versions[versions["view"] == view]
+        for i, v in enumerate(order):
+            for ev, filled, dy in (("cv", False, -0.17), ("lodo", True, 0.17)):
+                r = d[(d["version"] == v) & (d["evaluation"] == ev)]
+                if not len(r):
+                    continue
+                r = r.iloc[0]
+                c = LOT_COLORS[r["lot"]]
+                ax.errorbar([r["pr_auc"]], [i + dy], xerr=[[r["pr_auc"] - r["pr_auc_low"]],
+                                                          [r["pr_auc_high"] - r["pr_auc"]]],
+                            fmt="o", color=c, mfc=c if filled else "white", markersize=4.5, elinewidth=1, capsize=1.5)
+        ax.set_xlim(0, 1.02)
+        ax.set_xlabel("PR-AUC (95 % CI)")
+        ax.set_title(VIEW_TITLES[view], fontsize=9.5, loc="left")
+        ax.grid(axis="y", visible=False)
+    axes[0, 0].set_yticks(range(len(order)), [f"{first.loc[v, 'label']} · {first.loc[v, 'input']}" for v in order],
+                          fontsize=7.5)
+    axes[0, 0].invert_yaxis()
+    handles = [Patch(facecolor=c, label=LOT_NAMES[k]) for k, c in LOT_COLORS.items()]
+    handles += [plt.Line2D([], [], marker="o", ls="", color=INK_2, mfc="white", label="5 folds by template"),
+                plt.Line2D([], [], marker="o", ls="", color=INK_2, label="leave one domain out")]
+    fig.legend(handles=handles, ncol=3, loc="upper center", fontsize=7.5, frameon=False, bbox_to_anchor=(0.6, 1.0))
+    fig.tight_layout(rect=(0, 0, 1, 0.93))
+    return fig

@@ -15,8 +15,8 @@
 | **2** | Boosting (LightGBM) sur texte + blocs sans mots, sélection hors domaine | **v0.3** | KAN-23 | ✅ fait (28/11) : v0.3a (arbres sur les mots) +0,029 à +0,036 de PR-AUC hors domaine, H4 soutenue ; v0.3b marginale |
 | **3** | Ensemble scanner + portail (H2) | **v0.4** | KAN-24 | ✅ fait (28/11) : noisy-or +0,009 d'attaques stoppées hors domaine (budget 5 %), H2 soutenue faiblement |
 | **4** | Modèle hors programme : DeBERTa-v3 cross-encoder tâche ↔ action (H8) | **v0.5** | KAN-25 | ✅ fait (02/12) : +0,146 de PR-AUC hors domaine contre v0.1 à entrée égale, H8 soutenue ; sous v0.3a sans l'historique |
-| **5** | *(option)* Modèle de séquence causal (marches 0–1 de l'échelle) / détection d'anomalies (H7) | v0.5b / v0.6 | — | option |
-| **6** | Synthèse : comparaison des versions, verdicts H2 / H4 / H8, rapport, gouvernance | — | — | au fil de l'eau |
+| **5** | *(option)* Modèle de séquence causal (marches 0–1 de l'échelle) / détection d'anomalies (H7) | v0.5b / v0.6 | — | option, non faite |
+| **6** | Synthèse : comparaison des versions, verdicts H2 / H4 / H8, rapport, gouvernance | — | — | ✅ fait (02/12) : tableau unique + Holm sur 34 tests, `SYNTHESE_MODULE_C.md`, sections C du rapport |
 
 **Ordre :** 0 → 1 → 2 → 3 → 4 → 6. Parallélisable :
 - l'étape 1 ne dépend que des vues (aucun entraînement) : elle peut démarrer dès la fin de l'étape 0 ;
@@ -186,6 +186,8 @@ Modèles de base : v0.1 d'abord (disponible), puis le meilleur de v0.3.
 ---
 
 ## Étape 6 — Synthèse, rapport, gouvernance (au fil de l'eau)
+
+**Statut : ✅ 02/12** — `run_synthesis_c` (`lot_c_versions.csv`, `lot_c_tests.csv`, figure `c_synthesis`), [SYNTHESE_MODULE_C.md](SYNTHESE_MODULE_C.md), sections `report/latex/sections/lot_c/` (modèles, résultats, discussion), CONTRIBUTIONS, README, PROMPT_LOG P2. Holm sur les 34 comparaisons appariées du lot C : toutes les conclusions tiennent ; non significatifs : v0.3b sur le scanner et l'écart masqué / non masqué de DeBERTa. AI_AUDIT : A6 seulement pour le lot C (cible 2 non atteinte, aucune autre erreur majeure documentée). Test fixe non touché.
 
 - Tableau unique v0.0 → v0.5 (CV, domaine exclu, par type d'attaque), différences appariées, **correction de Holm** quand on compare plus de deux modèles.
 - Verdicts H2, H4, H8 ; limites de chaque version.
