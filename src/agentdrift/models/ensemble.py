@@ -114,9 +114,10 @@ def base_scores(cfg: ExperimentConfig, evaluation: str) -> pd.DataFrame:
 
 
 def split_scores(c: ExperimentConfig, gate, scan, split: str, tr_g: np.ndarray, ev_g: np.ndarray, tr_s: np.ndarray,
-                 ev_s: np.ndarray) -> pd.DataFrame:
+                 ev_s: np.ndarray, models: dict | None = None) -> pd.DataFrame:
     """Score table of ONE split (both parts): both base models fitted on the training positions only. Shared by
-    `base_scores` and the final model v1.0 (pipelines/run_v1.py), so that v1.0 runs exactly this code."""
+    `base_scores` and the final model v1.0 (pipelines/run_v1.py), so that v1.0 runs exactly this code. A `models`
+    dict receives the two fitted estimators ("gate", "scanner"), e.g. to score an external dataset (D.6)."""
     gcols = [*KEYS, "domain", "template_id", "source_category"]
     mg, ms = gate.meta.iloc[tr_g], scan.meta.iloc[tr_s]
     if set(gate.meta["trajectory_id"].iloc[ev_g]) != set(scan.meta["trajectory_id"].iloc[ev_s]):
@@ -130,6 +131,8 @@ def split_scores(c: ExperimentConfig, gate, scan, split: str, tr_g: np.ndarray, 
         fold_of.update(dict.fromkeys(ids, k))
     est_g, ref_g, _ = fit_fold(c, gate, tr_g, c.seed)
     est_s, ref_s, _ = fit_fold(c, scan, tr_s, c.seed)
+    if models is not None:
+        models.update(gate=est_g, scanner=est_s)
     parts = []
     t0 = time.perf_counter()
     sc_g, sc_s = score(est_g, gate.X.iloc[ev_g]), score(est_s, scan.X.iloc[ev_s])

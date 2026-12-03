@@ -11,8 +11,8 @@ from tests.test_scores import table
 CFG = yaml.safe_load(V.CONFIG.read_text())
 
 
-def test_config_is_not_frozen_yet_and_lists_its_test_family():
-    assert CFG["frozen"] is False                     # flipped only once H5 / H6 / policy are decided (JOURNAL)
+def test_config_is_frozen_and_lists_its_test_family():
+    assert CFG["frozen"] is True                      # frozen on 03/12 before the single fixed-test run (JOURNAL)
     assert set(CFG["comparisons"]) == {"gate_pr_auc", "scanner_pr_auc", "stopped_headline"}
 
 

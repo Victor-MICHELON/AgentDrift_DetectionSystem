@@ -248,7 +248,7 @@ class DirectBoosting(ClassifierMixin, BaseEstimator):
 
     def __init__(self, view: str | None = None, inner_cv=None, blocks: tuple[str, ...] | None = None,
                  k: int = 20_000, params: dict | None = None, max_trees: int = 3000, early_stopping: int = 100,
-                 text: dict | None = None, seed: int = 42, n_jobs: int = 8):
+                 text: dict | None = None, seed: int = 42, n_jobs: int = 8, drop: tuple[str, ...] = ()):
         self.view = view
         self.inner_cv = inner_cv
         self.blocks = blocks
@@ -259,12 +259,24 @@ class DirectBoosting(ClassifierMixin, BaseEstimator):
         self.text = text
         self.seed = seed
         self.n_jobs = n_jobs
+        self.drop = drop
+
+    def _blocks(self) -> tuple[str, ...]:
+        """Blocks of the view minus `drop` (ablations of the word-free blocks, Lot D axis 1; empty = v0.3a)."""
+        blocks = tuple(self.blocks) if self.blocks is not None else DIRECT_BLOCKS[self.view]
+        unknown = set(self.drop) - {"structure", "provenance", "cues", "text"}
+        if unknown:
+            raise ValueError(f"unknown blocks to drop: {sorted(unknown)}")
+        kept = tuple(b for b in blocks if b not in set(self.drop))
+        if not kept:
+            raise ValueError("dropping every block leaves no input")
+        return kept
 
     def _features(self):
         from sklearn.pipeline import Pipeline
 
         from agentdrift.models.automl import TEXT_CONFIGS, TopKChi2, features
-        blocks = tuple(self.blocks) if self.blocks is not None else DIRECT_BLOCKS[self.view]
+        blocks = self._blocks()
         return Pipeline([("features", features(self.view, blocks, self.text or TEXT_CONFIGS["word12_min2"])),
                          ("select", TopKChi2(self.k))])
 
@@ -298,7 +310,7 @@ class DirectBoosting(ClassifierMixin, BaseEstimator):
         self.classes_ = np.array([0, 1])
         self.selected_ = {"n_trees": self.n_trees_, "inner_best_iterations": iters,
                           "inner_pr_auc": float(np.mean(aps)), "k": self.k,
-                          "blocks": list(self.blocks or DIRECT_BLOCKS[self.view]),
+                          "blocks": list(self._blocks()),
                           "seconds": round(time.perf_counter() - start, 1)}
         log.info("v0.3a %s: inner PR-AUC %.4f, %d trees (%.0fs)", self.view, np.mean(aps), self.n_trees_,
                  self.selected_["seconds"])
@@ -315,6 +327,7 @@ class DirectBoosting(ClassifierMixin, BaseEstimator):
 
 def direct_boosting(view: str, inner_cv, blocks: tuple[str, ...] | None = None, k: int = 20_000,
                     params: dict | None = None, max_trees: int = 3000, early_stopping: int = 100,
-                    text: dict | None = None, seed: int = 42, n_jobs: int = 8) -> DirectBoosting:
+                    text: dict | None = None, seed: int = 42, n_jobs: int = 8,
+                    drop: tuple[str, ...] | list[str] = ()) -> DirectBoosting:
     return DirectBoosting(view, inner_cv, None if blocks is None else tuple(blocks), k, params, max_trees,
-                          early_stopping, text, seed, n_jobs)
+                          early_stopping, text, seed, n_jobs, tuple(drop))
