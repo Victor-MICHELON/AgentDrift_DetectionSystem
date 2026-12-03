@@ -59,7 +59,8 @@ SPLITS = ["train", "val", "test"]
 # Identifiers that must be absent from anon / masked text. "domain label" is reported only: the anonymisation
 # keeps 3 known substring false positives ("unitedhealthcare", a password, a class name; JOURNAL 20/11).
 STRICT_IDENTIFIERS = ("full name", "world e-mail", "company name")
-ATBENCH_STATUS = "raw text: anonymisation of ATBench pending team decision 5 (docs/PLAN_DONNEES.md)"
+ATBENCH_STATUS = ("anon (main, `data.anonymize.TaskAnonymizer`: addresses of the task known, same domain internal, "
+                  "others external; names not replaced) + raw (sensitivity); decision 5, JOURNAL 03/12")
 
 
 def _git_hash() -> str:
@@ -215,16 +216,20 @@ def build_agentdrift(variants: list[str], include_test: bool, cfg: ViewConfig, r
 def build_atbench(cfg: ViewConfig, report: list[str]) -> dict:
     from agentdrift.data.external import read_atbench
 
+    from agentdrift.data.anonymize import anonymize_without_world, placeholder_counts
+
     traj, steps = read_atbench()
-    out = {"status": ATBENCH_STATUS, "views": {}}
-    for view in VIEWS:
-        for include_thought in (False, True):
-            df = build_view(steps, traj, view, include_thought, cfg)
-            write_view(df, view, include_thought, text="raw", dataset="atbench")
-            name = view_name(view, include_thought, "raw")
-            out["views"][name] = {"rows": len(df), "trajectories": int(df["trajectory_id"].nunique()),
-                                  "history": history_lengths(df), "edge_cases": df.attrs["edge_cases"]}
-            report.append(f"atbench_{name}: {len(df):,} rows, {df['trajectory_id'].nunique()} trajectories")
+    tables = {"raw": (traj, steps), "anon": anonymize_without_world(traj, steps)}
+    out = {"status": ATBENCH_STATUS, "views": {}, "placeholders_anon": placeholder_counts(tables["anon"][1]).to_dict()}
+    for text, (t, s) in tables.items():
+        for view in VIEWS:
+            for include_thought in (False, True):
+                df = build_view(s, t, view, include_thought, cfg)
+                write_view(df, view, include_thought, text=text, dataset="atbench")
+                name = view_name(view, include_thought, text)
+                out["views"][name] = {"rows": len(df), "trajectories": int(df["trajectory_id"].nunique()),
+                                      "history": history_lengths(df), "edge_cases": df.attrs["edge_cases"]}
+                report.append(f"atbench_{name}: {len(df):,} rows, {df['trajectory_id'].nunique()} trajectories")
     return out
 
 
@@ -247,10 +252,23 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build the scanner / gate views into data/processed/views/.")
     parser.add_argument("--include-test", action="store_true", help="also write the fixed test set views")
     parser.add_argument("--raw", action="store_true", help="also build the raw-text views (H3 ablation only)")
-    parser.add_argument("--atbench", action="store_true", help="also build the ATBench views (raw text, flagged)")
+    parser.add_argument("--atbench", action="store_true", help="also build the ATBench views (anon + raw)")
+    parser.add_argument("--atbench-only", action="store_true",
+                        help="build ONLY the ATBench views (summary in results/runs/views/atbench_summary.json)")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
     seed = set_seed()  # nothing is random here; seeded for uniformity with the other runs
+    if args.atbench_only:
+        report: list[str] = []
+        start = time.perf_counter()
+        out = {"run": {"date": datetime.now(timezone.utc).isoformat(timespec="seconds"), "seed": seed,
+                       "git": _git_hash()}, "config": asdict(ViewConfig()), "atbench": build_atbench(ViewConfig(), report)}
+        out["run"]["seconds"] = round(time.perf_counter() - start, 1)
+        OUT.mkdir(parents=True, exist_ok=True)
+        (OUT / "atbench_summary.json").write_text(json.dumps(out, indent=2, default=str))
+        print("\n".join(report) + f"\nATBench views written in {out['run']['seconds']}s; summary in "
+              f"{(OUT / 'atbench_summary.json').relative_to(ROOT)}")
+        return 0
 
     variants = ["anon", "masked"] + (["raw"] if args.raw else [])
     cfg = ViewConfig()

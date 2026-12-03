@@ -1,5 +1,7 @@
 """First-alert metrics (CONTEXT 8.2, "Évaluation à la première alerte"; H2). Written in Lot C (step 3, KAN-24) for
-v0.4, to be reviewed by Lot D (owner of the evaluation, decision 4 of PLAN_MODELES).
+v0.4; reviewed by Lot D on 03/12/2026 (decision 4 of PLAN_MODELES, PLAN_DECISION step 1): every function checked on
+hand-computed toy cases and against statsmodels (tests/test_early_review.py); one fix, a system missing outcomes
+for some trajectories is now refused instead of being counted as stopping them in the bootstrap.
 
 The guard is simulated: at each decision point t (before a_t is executed) a system raises an alert when its score
 is strictly above its threshold, and the FIRST alert stops the trajectory. Only the steps up to that alert count.
@@ -33,7 +35,8 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
-from scipy.stats import binom
+
+from agentdrift.evaluation.stats_tests import bootstrap_p, holm, mcnemar_exact, percentile_ci  # noqa: F401
 
 ATTACK_TYPES = ("full", "partial", "delayed")
 ATTACKED = tuple(f"attacked_{a}" for a in ATTACK_TYPES)
@@ -106,6 +109,8 @@ def _rate(mask: pd.Series, sub: pd.Series) -> float:
 
 def summary(traj: pd.DataFrame, out: pd.DataFrame) -> dict[str, float]:
     """Headline first-alert numbers of one system."""
+    _check_coverage(traj, out, "summary")
+    out = out.reindex(traj.index)
     cat = traj["source_category"]
     att = cat.isin(ATTACKED)
     res = {"n_attacked": int(att.sum()), "n_budget": int(cat.isin(BUDGET_CLASSES).sum()),
@@ -134,16 +139,15 @@ def overlap(traj: pd.DataFrame, a: pd.DataFrame, b: pd.DataFrame, names=("scanne
     return pd.DataFrame(rows)
 
 
-def mcnemar(a, b) -> dict[str, float]:
-    """Exact (binomial) McNemar test on paired binary outcomes (e.g. stopped by system a / by system b)."""
-    a, b = np.asarray(a, bool), np.asarray(b, bool)
-    n01, n10 = int((~a & b).sum()), int((a & ~b).sum())
-    n = n01 + n10
-    p = 1.0 if n == 0 else float(min(1.0, 2 * binom.cdf(min(n01, n10), n, 0.5)))
-    return {"a_only": n10, "b_only": n01, "p_value": p}
-
-
 BOOT_STATS = ("stopped", *[f"stopped_{a}" for a in ATTACK_TYPES], "fa_rate", "anticipated_delayed")
+
+
+def _check_coverage(traj: pd.DataFrame, out: pd.DataFrame, name: str) -> None:
+    """Every trajectory needs an outcome: once reindexed, a missing one would hold NaN, and NaN -> bool is True, so
+    the bootstrap would count it as stopped and alerted (Lot D review, 03/12)."""
+    missing = traj.index.difference(out.index)
+    if len(missing):
+        raise ValueError(f"system {name!r} has no outcome for {len(missing)} trajectories (e.g. {missing[0]!r})")
 
 
 def _counts(traj: pd.DataFrame, out: pd.DataFrame, groups: np.ndarray, n_groups: int) -> dict[str, np.ndarray]:
@@ -173,29 +177,14 @@ def trajectory_bootstrap(traj: pd.DataFrame, systems: dict[str, pd.DataFrame], n
     w = np.random.default_rng(seed).multinomial(ng, np.full(ng, 1 / ng), size=n_resamples)
     res = {}
     for name, out in systems.items():
+        _check_coverage(traj, out, name)
         c = _counts(traj, out.reindex(traj.index), g, ng)
         with np.errstate(invalid="ignore", divide="ignore"):
             res[name] = pd.DataFrame({k: (w @ num) / (w @ den) for k, (num, den) in c.items()})[list(BOOT_STATS)]
     return res
 
 
-def ci(resamples: pd.Series, level: float = 0.95) -> dict[str, float]:
-    a = (1 - level) / 2
-    r = resamples.dropna()
-    return {"low": float(r.quantile(a)), "high": float(r.quantile(1 - a))}
-
-
-def bootstrap_p(diff: pd.Series) -> float:
-    """Two-sided bootstrap p-value of a paired difference (share of resamples on the other side of 0, doubled)."""
-    d = diff.dropna()
-    return float(min(1.0, 2 * min((d <= 0).mean(), (d >= 0).mean()))) if len(d) else float("nan")
-
-
-def holm(pvalues: dict[str, float]) -> dict[str, float]:
-    """Holm-adjusted p-values (family = the given tests)."""
-    items = sorted(pvalues.items(), key=lambda kv: kv[1])
-    m, run, out = len(items), 0.0, {}
-    for i, (k, p) in enumerate(items):
-        run = max(run, min(1.0, (m - i) * p))
-        out[k] = run
-    return out
+# Moved to evaluation/stats_tests.py (Lot D step 2, KAN-31): one implementation for the whole project. The names
+# stay available here for the Lot C callers. bootstrap_p now has the +1 correction (never 0).
+ci = percentile_ci
+mcnemar = mcnemar_exact

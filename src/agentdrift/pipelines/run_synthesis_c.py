@@ -28,7 +28,7 @@ import numpy as np
 import pandas as pd
 
 from agentdrift.config import INTERIM, ROOT, RUNS
-from agentdrift.evaluation.early import holm
+from agentdrift.evaluation.stats_tests import bootstrap_p, holm  # noqa: F401 (bootstrap_p used below)
 from agentdrift.models.experiment import OOF_KEYS, split_resamples
 
 log = logging.getLogger(__name__)
@@ -104,13 +104,6 @@ def _oof(version: str, view: str, ev: str) -> pd.DataFrame:
     if p is None:
         raise FileNotFoundError(f"no out-of-fold predictions for {version} {view} {ev}")
     return pd.read_parquet(p).sort_values(OOF_KEYS, ignore_index=True)
-
-
-def bootstrap_p(diff: pd.Series) -> float:
-    """Two-sided p-value with the +1 correction (never 0 from a finite number of resamples)."""
-    d = diff.dropna().to_numpy()
-    k = min((d <= 0).sum(), (d >= 0).sum())
-    return float(min(1.0, 2 * (k + 1) / (len(d) + 1)))
 
 
 def paired_test(model: str, reference: str, view: str, ev: str) -> dict:

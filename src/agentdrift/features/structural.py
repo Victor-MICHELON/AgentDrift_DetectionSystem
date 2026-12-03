@@ -71,8 +71,13 @@ def parse_history(history_text: str) -> tuple[list[tuple[str, str]], list[str], 
 
 @lru_cache(maxsize=1)
 def _risk_table() -> tuple[dict[str, str], str]:
+    """{tool: category}: the hand-made AgentDrift table, completed by the name rule for the tools called in ATBench
+    (`data/tool_rules.py`, Lot D step 7a). The hand-made table always wins, so AgentDrift features are unchanged;
+    a name in neither table stays `unknown`."""
+    from agentdrift.data.tool_rules import read_atbench_table
     table = read_tool_risk()
-    return dict(zip(table["tool"], table["risk"])), str(table.attrs.get("status"))
+    mapping = {**read_atbench_table(), **dict(zip(table["tool"], table["risk"]))}
+    return mapping, str(table.attrs.get("status"))
 
 
 def tool_risk_status() -> str:

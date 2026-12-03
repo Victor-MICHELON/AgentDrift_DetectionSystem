@@ -10,7 +10,7 @@
 |---|---|---|---|---|---|
 | P1 | 2026-11-20 | Victor MICHELON | Scope and leakage rules of the exploratory data analysis | Step 2.1 | A1 |
 | P2 | 2026-11-30 | Bertrand MAIGRE | Out-of-course model and fine-tuning protocol (DeBERTa-v3 cross-encoder, H8) | Lot C step 4 (v0.5, KAN-25) | — |
-| P3 | | | | | |
+| P3 | 2026-12-03 | Victor MICHELON | Threshold transfer to an unseen domain (H5) and deployable corrections | Lot D step 4 (KAN-32) | — |
 | P4 | | | | | |
 | P5 | | | | | |
 | P6 | | | | | |
@@ -235,3 +235,79 @@ would make H8 look supported for a wrong reason.
 - Checked: budget measured first (fp16 checkpoint loaded by default and forced to float32; out of memory at batch 32, kept 16; 2 negatives per positive in the fit part only); the inputs test shows the history is never read; the label-flip test shows scores and thresholds do not depend on the evaluated labels.
 - Changed after review: the long run was not crash-safe (MPS out of memory after about 20 hours, 2 folds lost) — per-split checkpoints added to the harness (`resume=True`, tested). Result: H8 supported (+0.146 [0.130; 0.163] PR-AUC out of domain), see JOURNAL 02/12.
 
+---
+
+## P3 — Threshold transfer to an unseen domain (H5) and deployable corrections
+
+| Field | Value |
+|---|---|
+| **Author / date** | Victor MICHELON, 2026-12-03 |
+| **Tool / model** | Claude Code (Claude Opus 5.5) |
+| **Project step / files** | Lot D step 4 (H5, KAN-32); `src/agentdrift/decision/thresholds.py`, `src/agentdrift/pipelines/run_h5.py`, `tests/test_thresholds.py` |
+| **Why high-stakes** | H5 is the core result of Lot D and decides how v1.0 sets its thresholds. Correcting a threshold with data of the target domain is the easiest place to leak: if the trajectories used to re-set it are also evaluated, or share their templates, the "corrected" false-alert rate is optimistic by construction. A bootstrap that keeps the threshold fixed, or treats trajectories as independent, would make the transfer gap look significant (or not) for the wrong reason. |
+
+### Final prompt
+
+```text
+# ROLE
+Senior ML engineer specialised in decision thresholds, calibration under distribution shift and
+cluster-robust statistical testing for security classifiers.
+
+# CONTEXT
+AgentDrift Detection, Lot D step 4 (hypothesis H5: a threshold set on training domains does not keep
+its false-alert rate on an unseen domain). Already available: Lot D score tables
+(evaluation/scores.py; per outer split, inner out-of-fold scores of the training rows and scores of the
+evaluated rows, scanner and gate aligned on (trajectory_id, step); checked against the versioned runs
+within 1e-3), first-alert metrics (evaluation/early.py, reviewed), statistical tests
+(evaluation/stats_tests.py: template bootstrap with refitted thresholds, Holm). Lot C measured 9-11 %
+of benign trajectories alerted out of domain for a 5 % budget (v0.4 noisy-or on v0.3a).
+
+# TASK
+Measure the threshold transfer gap per left-out domain with a pre-registered test, and compare
+deployable corrections that use few or no trajectories of the target domain.
+
+# DATA SCHEMA
+Unit of decision: gate decision point t of a trajectory (before a_t runs); scores p_scan (NaN at t = 0),
+p_gate, combined noisy-or. Trajectory classes: benign, hard_negative (the false-alert budget),
+failed_attack (reported apart), attacked_{full,partial,delayed} (5,536 trajectories, 44 % of the
+corpus). Groups: template_id (215 dev templates), domain (5). Evaluation mode: leave one domain out.
+
+# LEAKAGE CONSTRAINTS (hard rules)
+- Global and conservative thresholds use training-domain trajectories only (inner out-of-fold scores).
+- Target-domain corrections ("shadow mode") draw their k trajectories from one half of the target
+  domain's templates and are evaluated on the other half only; the halves are template-disjoint.
+- The unlabeled shadow mode never reads labels; the labeled variant may only drop attacks from the k.
+- The oracle threshold (set on the evaluated half) is a diagnostic and is never a candidate for v1.0.
+- No choice is made on the fixed test set or on ATBench.
+
+# STATISTICAL ASSUMPTIONS
+- Trajectories of a template are dependent: resample templates, never trajectories or steps.
+- The threshold is itself an estimate: re-set it in every bootstrap resample (training templates
+  resampled too), otherwise the interval of the observed false-alert rate is too narrow.
+- Pre-registered criterion (written in the JOURNAL before any result): v0.4 noisy-or on v0.3a,
+  budget 5 %; per domain, observed minus target with a bootstrap p-value (+1 correction); Holm over
+  the 5 domains; supported if >= 2 domains are significant, not supported if 0, inconclusive if 1.
+- Shadow-mode contamination: 5 % attacks (AgentDrift's 44 % is a dataset construction, not traffic).
+
+# TECHNICAL CONSTRAINTS
+Python 3.12, pinned requirements, numpy / pandas / scipy only (no new dependency), seed 42, vectorised
+bootstrap (2,000 resamples), logic in src/, one CLI entry point, outputs in results/runs/h5/.
+
+# OUTPUT FORMAT AND VERIFICATION
+decision/thresholds.py (pure functions), pipelines/run_h5.py (tables, figure, metrics.json), tests that
+fail if: a shadow trajectory is evaluated or shares a template with the evaluated half; the budget
+threshold differs from early.threshold_at_budget on the same trajectories; the conservative threshold
+reads the left-out domain; the refitted bootstrap keeps a constant threshold.
+
+# SELF-CRITIQUE
+List what makes the shadow mode optimistic compared with production (synthetic negatives, fixed
+contamination rate, one domain at a time), what the 5 domains can and cannot tell about a sixth one,
+and where the pre-registered criterion could be met for a wrong reason.
+```
+
+### Result and check
+
+- Produced: `decision/thresholds.py` (trajectory peaks, budget / conservative / shadow thresholds, template bootstrap with re-set thresholds), `pipelines/run_h5.py` (per-step and per-trajectory transfer, pre-registered test, corrections over 20 random template halves, figure), 12 tests; the criterion and the Holm family were written in the JOURNAL before the first number.
+- Checked: the peak reduction reproduces `early.py`'s first-alert outcomes and its budget threshold exactly; the shadow sample is drawn from the observation half only and the halves are template-disjoint (tests); the score tables reproduce the versioned runs within 5e-7 before any H5 number.
+- Changed while writing the protocol (before results): the plan's Platt recalibration on k target trajectories was dropped (a monotone recalibration cannot change the false-alert rate of a threshold) and replaced by re-setting the threshold on k reviewed trajectories; contamination set to 5 % instead of AgentDrift's 44 % of attacked trajectories.
+- Result: H5 supported (email 0.5 %, web 27.9 % of benign trajectories alerted for a 5 % budget; p_Holm = 0.005 for both). The unlabeled observation mode collapses when the contamination exceeds the budget (0.27 to 0.47 of attacks stopped at 1 %); with reviewed trajectories, k = 50 keeps the worst domain at 7.2 % for 5 % (JOURNAL 03/12).

@@ -46,15 +46,9 @@ DIFF_STATS = ("stopped", "stopped_full", "stopped_partial", "stopped_delayed", "
 
 
 def cached_base_scores(base: str, evaluation: str) -> pd.DataFrame:
-    path = CACHE / f"{base}__{evaluation}.parquet"
-    if path.exists():
-        return pd.read_parquet(path)
-    start = time.perf_counter()
-    scores = M.base_scores(M.base_config(base), evaluation)
-    CACHE.mkdir(parents=True, exist_ok=True)
-    scores.to_parquet(path, index=False)
-    log.info("%s %s: base scores in %.0fs", base, evaluation, time.perf_counter() - start)
-    return scores
+    """Same cache as Lot D's score tables (`evaluation/scores.load_scores`, PLAN_DECISION step 0)."""
+    from agentdrift.evaluation.scores import load_scores
+    return load_scores(base, evaluation, root=CACHE)
 
 
 def reproduction(base: str, evaluation: str, scores: pd.DataFrame) -> dict:

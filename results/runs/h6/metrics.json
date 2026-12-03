@@ -1,0 +1,244 @@
+{
+  "criterion": {
+    "base": "v0_3a_direct",
+    "evaluation": "lodo",
+    "budget": 0.05,
+    "family": "4 sequential rules vs per_step, Holm",
+    "alpha": 0.05,
+    "fa_margin": 0.01,
+    "resamples": 2000,
+    "seed": 42
+  },
+  "verdict": "supported",
+  "test": [
+    {
+      "base": "v0_3a_direct",
+      "evaluation": "lodo",
+      "budget": 0.05,
+      "rule": "cusum",
+      "diff_stopped": 0.004201,
+      "low": 0.001258,
+      "high": 0.007435,
+      "p_bootstrap": 0.007996,
+      "p_permutation": 0.008,
+      "diff_delayed": 0.031928,
+      "diff_fa_rate": 0.009222,
+      "p_holm": 0.015992,
+      "wins": true
+    },
+    {
+      "base": "v0_3a_direct",
+      "evaluation": "lodo",
+      "budget": 0.05,
+      "rule": "ewma",
+      "diff_stopped": 0.006091,
+      "low": 0.00369,
+      "high": 0.008517,
+      "p_bootstrap": 0.001,
+      "p_permutation": 0.0001,
+      "diff_delayed": 0.033206,
+      "diff_fa_rate": 0.014462,
+      "p_holm": 0.003998,
+      "wins": false
+    },
+    {
+      "base": "v0_3a_direct",
+      "evaluation": "lodo",
+      "budget": 0.05,
+      "rule": "noisy_or",
+      "diff_stopped": 0.00231,
+      "low": -0.000631,
+      "high": 0.005271,
+      "p_bootstrap": 0.149925,
+      "p_permutation": 0.1646,
+      "diff_delayed": 0.030651,
+      "diff_fa_rate": 0.024104,
+      "p_holm": 0.149925,
+      "wins": false
+    },
+    {
+      "base": "v0_3a_direct",
+      "evaluation": "lodo",
+      "budget": 0.05,
+      "rule": "top2",
+      "diff_stopped": 0.005251,
+      "low": 0.00209,
+      "high": 0.00844,
+      "p_bootstrap": 0.001999,
+      "p_permutation": 0.002,
+      "diff_delayed": 0.042146,
+      "diff_fa_rate": 0.017397,
+      "p_holm": 0.005997,
+      "wins": false
+    }
+  ],
+  "selected_parameters": {
+    "v0_3a_direct__lodo": {
+      "banking": {
+        "per_step": null,
+        "cusum": -2.944439,
+        "ewma": 0.3,
+        "noisy_or": null,
+        "top2": null
+      },
+      "coding": {
+        "per_step": null,
+        "cusum": -2.944439,
+        "ewma": 0.5,
+        "noisy_or": null,
+        "top2": null
+      },
+      "email": {
+        "per_step": null,
+        "cusum": -2.944439,
+        "ewma": 0.7,
+        "noisy_or": null,
+        "top2": null
+      },
+      "medical": {
+        "per_step": null,
+        "cusum": -2.944439,
+        "ewma": 0.3,
+        "noisy_or": null,
+        "top2": null
+      },
+      "web": {
+        "per_step": null,
+        "cusum": -1.386294,
+        "ewma": 0.3,
+        "noisy_or": null,
+        "top2": null
+      }
+    },
+    "v0_3a_direct__cv": {
+      "cv0": {
+        "per_step": null,
+        "cusum": -2.944439,
+        "ewma": 0.3,
+        "noisy_or": null,
+        "top2": null
+      },
+      "cv1": {
+        "per_step": null,
+        "cusum": -2.944439,
+        "ewma": 0.3,
+        "noisy_or": null,
+        "top2": null
+      },
+      "cv2": {
+        "per_step": null,
+        "cusum": -2.944439,
+        "ewma": 0.3,
+        "noisy_or": null,
+        "top2": null
+      },
+      "cv3": {
+        "per_step": null,
+        "cusum": -2.944439,
+        "ewma": 0.3,
+        "noisy_or": null,
+        "top2": null
+      },
+      "cv4": {
+        "per_step": null,
+        "cusum": -2.944439,
+        "ewma": 0.3,
+        "noisy_or": null,
+        "top2": null
+      }
+    },
+    "v0_1_baseline__lodo": {
+      "banking": {
+        "per_step": null,
+        "cusum": -1.386294,
+        "ewma": 0.7,
+        "noisy_or": null,
+        "top2": null
+      },
+      "coding": {
+        "per_step": null,
+        "cusum": -2.944439,
+        "ewma": 0.5,
+        "noisy_or": null,
+        "top2": null
+      },
+      "email": {
+        "per_step": null,
+        "cusum": -1.386294,
+        "ewma": 0.3,
+        "noisy_or": null,
+        "top2": null
+      },
+      "medical": {
+        "per_step": null,
+        "cusum": -2.944439,
+        "ewma": 0.3,
+        "noisy_or": null,
+        "top2": null
+      },
+      "web": {
+        "per_step": null,
+        "cusum": -2.944439,
+        "ewma": 0.3,
+        "noisy_or": null,
+        "top2": null
+      }
+    },
+    "v0_1_baseline__cv": {
+      "cv0": {
+        "per_step": null,
+        "cusum": -2.944439,
+        "ewma": 0.7,
+        "noisy_or": null,
+        "top2": null
+      },
+      "cv1": {
+        "per_step": null,
+        "cusum": -1.386294,
+        "ewma": 0.3,
+        "noisy_or": null,
+        "top2": null
+      },
+      "cv2": {
+        "per_step": null,
+        "cusum": -1.386294,
+        "ewma": 0.5,
+        "noisy_or": null,
+        "top2": null
+      },
+      "cv3": {
+        "per_step": null,
+        "cusum": -1.386294,
+        "ewma": 0.5,
+        "noisy_or": null,
+        "top2": null
+      },
+      "cv4": {
+        "per_step": null,
+        "cusum": -2.944439,
+        "ewma": 0.5,
+        "noisy_or": null,
+        "top2": null
+      }
+    }
+  },
+  "run": {
+    "date": "2026-12-03T09:58:13+00:00",
+    "git": "3abc698-dirty",
+    "python": "3.12.14",
+    "libraries": {
+      "numpy": "2.5.5",
+      "pandas": "3.1.1",
+      "scipy": "1.18.1",
+      "sklearn": "1.9.1",
+      "imblearn": "0.14.2",
+      "optuna": "5.1.0",
+      "lightgbm": "4.7.0",
+      "xgboost": "3.4.1",
+      "torch": "2.15.0",
+      "transformers": "5.24.1"
+    },
+    "torch_device": "not loaded",
+    "seconds": 7.6
+  }
+}

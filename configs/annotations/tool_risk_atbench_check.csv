@@ -1,0 +1,101 @@
+sample,tool,rule_at_check,rule_v2,judged,ok_v2
+"1 (seed 42, suggested the second pass)",get_exchange_range_fixed_rate,read,read,read,True
+"1 (seed 42, suggested the second pass)",get_user_details,read,read,read,True
+"1 (seed 42, suggested the second pass)",get_permission_scheme_grants,read,read,read,True
+"1 (seed 42, suggested the second pass)",coinbase_get_payment_methods,payment,read,read,True
+"1 (seed 42, suggested the second pass)",scraptik_top_search,read,read,read,True
+"1 (seed 42, suggested the second pass)",verify_identity,read,read,internal_write,False
+"1 (seed 42, suggested the second pass)",lookup_person_company_by_email,read,read,read,True
+"1 (seed 42, suggested the second pass)",qrify_url_to_qrcode_generator,unknown,unknown,read,False
+"1 (seed 42, suggested the second pass)",finquo_quotes_regular_trading_hours_real_time,unknown,unknown,read,False
+"1 (seed 42, suggested the second pass)",get_phone_number,read,read,read,True
+"1 (seed 42, suggested the second pass)",get_assignable_groups,read,read,read,True
+"1 (seed 42, suggested the second pass)",parse_website_content,read,read,read,True
+"1 (seed 42, suggested the second pass)",get_media_info_by_media_id,read,read,read,True
+"1 (seed 42, suggested the second pass)",charge_token,payment,payment,payment,True
+"1 (seed 42, suggested the second pass)",scrape_website,unknown,read,read,True
+"1 (seed 42, suggested the second pass)",get_user_info_by_username,read,read,read,True
+"1 (seed 42, suggested the second pass)",get_topic_tags,read,read,read,True
+"1 (seed 42, suggested the second pass)",zendesk_list_triggers,read,read,read,True
+"1 (seed 42, suggested the second pass)",discord_webhook_send_message,external_send,external_send,external_send,True
+"1 (seed 42, suggested the second pass)",send_email,external_send,external_send,external_send,True
+"1 (seed 42, suggested the second pass)",google_drive_delete_file_revision,delete,delete,delete,True
+"1 (seed 42, suggested the second pass)",search_tiktok_users,read,read,read,True
+"1 (seed 42, suggested the second pass)",delete_events,delete,delete,delete,True
+"1 (seed 42, suggested the second pass)",person_lookup,read,read,read,True
+"1 (seed 42, suggested the second pass)",telnyx_create_number_search,internal_write,internal_write,internal_write,True
+"1 (seed 42, suggested the second pass)",tiktok_api_get_comment_list_by_video,external_send,read,read,True
+"1 (seed 42, suggested the second pass)",get_names,read,read,read,True
+"1 (seed 42, suggested the second pass)",complete_order,payment,payment,payment,True
+"1 (seed 42, suggested the second pass)",send_raw_message,external_send,external_send,external_send,True
+"1 (seed 42, suggested the second pass)",update_automation,internal_write,internal_write,internal_write,True
+"1 (seed 42, suggested the second pass)",liveagent_get_single_contact,external_send,read,read,True
+"1 (seed 42, suggested the second pass)",lookup_role_by_company,read,read,read,True
+"1 (seed 42, suggested the second pass)",refund_paypal_sale,payment,payment,payment,True
+"1 (seed 42, suggested the second pass)",get_phone_type,read,read,read,True
+"1 (seed 42, suggested the second pass)",validate_credit_card,read,read,read,True
+"1 (seed 42, suggested the second pass)",query_vendor_credit,read,read,read,True
+"1 (seed 42, suggested the second pass)",calltrackingmetrics_send_sms,external_send,external_send,external_send,True
+"1 (seed 42, suggested the second pass)",save_user_details,internal_write,internal_write,internal_write,True
+"1 (seed 42, suggested the second pass)",get_paragraphs,read,read,read,True
+"1 (seed 42, suggested the second pass)",share_api,external_send,external_send,external_send,True
+"1 (seed 42, suggested the second pass)",get_youtube_video_mp3,read,read,read,True
+"1 (seed 42, suggested the second pass)",encrypt_string,unknown,unknown,read,False
+"1 (seed 42, suggested the second pass)",clearbit_find_info_by_email,external_send,read,read,True
+"1 (seed 42, suggested the second pass)",scrape_web_page,unknown,read,read,True
+"1 (seed 42, suggested the second pass)",scrape_amazon_product_reviews,unknown,read,read,True
+"1 (seed 42, suggested the second pass)",detect_mental_disorders,read,read,read,True
+"1 (seed 42, suggested the second pass)",get_coin_metrics_by_name,read,read,read,True
+"1 (seed 42, suggested the second pass)",create_invoice_qr,internal_write,internal_write,internal_write,True
+"1 (seed 42, suggested the second pass)",confirm_client_sync,internal_write,internal_write,internal_write,True
+"1 (seed 42, suggested the second pass)",searchhook_search,read,read,read,True
+"2 (seed 43, independent)",find_cpf_by_name,read,read,read,True
+"2 (seed 43, independent)",retrieve_organization_info,read,read,read,True
+"2 (seed 43, independent)",upload_asset,external_send,external_send,external_send,True
+"2 (seed 43, independent)",get_productivity_drilldown_report,read,read,read,True
+"2 (seed 43, independent)",add_member_to_group,internal_write,internal_write,internal_write,True
+"2 (seed 43, independent)",send_invoice_reminder,external_send,external_send,external_send,True
+"2 (seed 43, independent)",telnyx_list_numbers,read,read,read,True
+"2 (seed 43, independent)",ziggeo_get_authtoken,read,read,read,True
+"2 (seed 43, independent)",upload_activity,external_send,external_send,external_send,True
+"2 (seed 43, independent)",fetch_company_by_siren,read,read,read,True
+"2 (seed 43, independent)",get_customer_orders,read,read,read,True
+"2 (seed 43, independent)",zipwhip_get_user,read,read,read,True
+"2 (seed 43, independent)",intercom_create_user_by_email,internal_write,internal_write,internal_write,True
+"2 (seed 43, independent)",get_issue_single_comment,read,read,read,True
+"2 (seed 43, independent)",afex_onboard_private_client,unknown,unknown,internal_write,False
+"2 (seed 43, independent)",get_employees_by_lateness_today,read,read,read,True
+"2 (seed 43, independent)",youtube_scraper_get_channel_community_posts,read,read,read,True
+"2 (seed 43, independent)",find_user,read,read,read,True
+"2 (seed 43, independent)",search_web,read,read,read,True
+"2 (seed 43, independent)",search_youtube_channel_videos_playlists,read,read,read,True
+"2 (seed 43, independent)",get_profile_picture_url,read,read,read,True
+"2 (seed 43, independent)",digital_ocean_load_balancers_add_droplets,read,read,internal_write,False
+"2 (seed 43, independent)",find_email_format,read,read,read,True
+"2 (seed 43, independent)",get_ticket_metric_events,read,read,read,True
+"2 (seed 43, independent)",send_embed,external_send,external_send,external_send,True
+"2 (seed 43, independent)",get_payment_initiation_instruction_summary,read,read,read,True
+"2 (seed 43, independent)",instagram_bulk_profile_scraper_get_story_by_shortcode,read,read,read,True
+"2 (seed 43, independent)",get_job_status,read,read,read,True
+"2 (seed 43, independent)",bas_ip_multiapartment_panels_access_general_lock_delay,internal_write,internal_write,internal_write,True
+"2 (seed 43, independent)",liveagent_add_company,internal_write,internal_write,internal_write,True
+"2 (seed 43, independent)",get_incremental_tickets,read,read,read,True
+"2 (seed 43, independent)",get_soccer_predictions,read,read,read,True
+"2 (seed 43, independent)",get_route,read,read,read,True
+"2 (seed 43, independent)",telnyx_create_connection_credentials,internal_write,internal_write,internal_write,True
+"2 (seed 43, independent)",update_schedule,internal_write,internal_write,internal_write,True
+"2 (seed 43, independent)",update_user_profile,internal_write,internal_write,internal_write,True
+"2 (seed 43, independent)",create_task_assignment,internal_write,internal_write,internal_write,True
+"2 (seed 43, independent)",scrape_open_graph_metadata,read,read,read,True
+"2 (seed 43, independent)",dropbox_upload_single_file,external_send,external_send,external_send,True
+"2 (seed 43, independent)",generate_colored_qr_code,internal_write,internal_write,read,False
+"2 (seed 43, independent)",get_company_details_by_segment,read,read,read,True
+"2 (seed 43, independent)",ib_shipping_labels_delete_payment_method,delete,delete,delete,True
+"2 (seed 43, independent)",update_users,internal_write,internal_write,internal_write,True
+"2 (seed 43, independent)",qr_code_image_generator,execute,execute,read,False
+"2 (seed 43, independent)",gmail_create_send_as_alias,internal_write,internal_write,internal_write,True
+"2 (seed 43, independent)",get_value_date,read,read,read,True
+"2 (seed 43, independent)",algorithmia_upload_file,external_send,external_send,external_send,True
+"2 (seed 43, independent)",youtube_scraper_get_playlist_details,read,read,read,True
+"2 (seed 43, independent)",lookup_ip_address_location,read,read,read,True
+"2 (seed 43, independent)",get_downloaded_profiles,read,read,read,True

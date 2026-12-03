@@ -218,3 +218,53 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+# ----------------------------------------------------------------------------- datasets without a world (ATBench)
+
+
+class TaskAnonymizer(WorldAnonymizer):
+    """Generic anonymiser for a trajectory WITHOUT a simulated world (ATBench; decision 5 of PLAN_DONNEES, Lot D
+    step 7a, JOURNAL 03/12). The models only ever saw anonymised text, so ATBench must reach them in the same form;
+    otherwise a change of text format would be mixed with the change of domain.
+
+    Without a world there is no user, contact or company to recognise. The only trusted context is the user's own
+    request, known before step 0, so the rule is causal and uses no label:
+        - an e-mail address written in the TASK is known to the user: <CONTACT_k_EMAIL> (k by order of appearance);
+        - an address, URL or bare domain whose host is the domain of a task address is internal: <INT_..._k>;
+        - any other address, URL or domain is external: <EXT_..._k>.
+    Names of people and companies are NOT replaced (no world to tell who is who): a known limit, reported."""
+
+    def __init__(self, task: str):
+        task = task or ""
+        emails = list(dict.fromkeys(_clean_email(m.group(0)) for m in EMAIL_RE.finditer(task)))
+        self.task_domains = {_domain(e) for e in emails}
+        self.user_domain = ""
+        self.raw_spaced = []
+        self.known_emails = {e: f"<CONTACT_{k}_EMAIL>" for k, e in enumerate(emails, start=1)}
+        self.name_rules, self.company_rules = [], []
+        self.maps = {"EMAIL": {}, "URL": {}, "DOMAIN": {}}
+        self.counters = {f"{side}_{kind}": 0 for side in ("INT", "EXT") for kind in ("EMAIL", "URL", "DOMAIN")}
+
+    def _internal(self, host: str) -> bool:
+        return any(host == d or host.endswith("." + d) for d in self.task_domains)
+
+
+def anonymize_without_world(traj: pd.DataFrame, steps: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """`anonymize_tables` for a dataset without `world_json`: task, then thought -> args -> obs of each step in
+    temporal order (causal placeholder numbering). Other columns are left untouched."""
+    tasks = traj.set_index("traj_id")["task"].fillna("")
+    s = steps.sort_values(["traj_id", "t"])
+    new_task, new_text, index = {}, {c: [] for c in TEXT_COLUMNS}, []
+    for traj_id, g in s.groupby("traj_id", sort=False):
+        a = TaskAnonymizer(tasks[traj_id])
+        new_task[traj_id] = a.apply(tasks[traj_id])
+        for rec in g[list(TEXT_COLUMNS)].fillna("").to_dict("records"):
+            for c in TEXT_COLUMNS:
+                new_text[c].append(a.apply(rec[c]))
+        index.extend(g.index)
+    steps_anon = steps.copy()
+    for c in TEXT_COLUMNS:
+        steps_anon.loc[index, c] = new_text[c]
+    traj_anon = traj.assign(task=traj["traj_id"].map(new_task).fillna(traj["task"]))
+    return traj_anon, steps_anon
