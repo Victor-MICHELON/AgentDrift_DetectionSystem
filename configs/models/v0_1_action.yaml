@@ -1,0 +1,22 @@
+# v0.1 on the "action only" gate input (task + proposed tool + arguments, no text read): the paired reference of
+# H8 for v0.5 (Lot C step 4). Same model as v0.1; Module B measured 0.745 (CV) / 0.513 (leave one domain out).
+version: v0_1_action
+kind: model
+description: v0.1 (TF-IDF words per field + calibrated LR) on task + proposed call only.
+views: [gate]
+text: anon
+include_thought: false
+columns: [task, proposed_call_tool, proposed_call_args]
+uses_position: false
+evaluation: cv
+model:
+  factory: agentdrift.models.baselines:tuned_text_logreg
+  params:
+    Cs: [0.1, 0.3, 1.0, 3.0, 10.0]
+    class_weight: balanced
+    calibration: sigmoid
+    text: {analyzer: word, word_ngram: [1, 2], min_df: 2}
+threshold_source: estimator
+target_fpr: [0.01, 0.002]
+bootstrap: {n_resamples: 2000, seed: 42}
+seed: 42

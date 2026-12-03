@@ -16,8 +16,7 @@ import sys
 from dataclasses import replace
 
 from agentdrift.config import ROOT
-from agentdrift.features.views import VIEWS
-from agentdrift.models.experiment import EVALUATIONS, ExperimentConfig, run_experiment
+from agentdrift.models.experiment import EVALUATIONS, EXPERIMENT_VIEWS, ExperimentConfig, run_experiment
 
 
 def _fmt(m: dict) -> str:
@@ -27,7 +26,7 @@ def _fmt(m: dict) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run a model version (configs/models/<version>.yaml).")
     parser.add_argument("--config", required=True, help="path to the version's YAML file")
-    parser.add_argument("--views", nargs="+", choices=VIEWS, help="override the config's views")
+    parser.add_argument("--views", nargs="+", choices=EXPERIMENT_VIEWS, help="override the config's views")
     parser.add_argument("--evaluation", choices=EVALUATIONS, help="override the config's evaluation mode")
     parser.add_argument("--n-resamples", type=int, help="override the bootstrap resamples (quick checks only)")
     args = parser.parse_args(argv)

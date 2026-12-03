@@ -1,0 +1,15 @@
+# v0.4 — scanner + gate ensemble at the first alert (Lot C step 3, KAN-24, H2). models/ensemble.py.
+# Base models: each version's own config (v0.1 first, then v0.3a), refitted per outer split; the stacker is fitted on
+# their INNER out-of-fold scores only. Thresholds: same false-alert budget per trajectory without injection (benign +
+# hard_negative), set on the training trajectories. Fixed BEFORE any result (JOURNAL 28/11): headline = leave one
+# domain out, budget 5 %, base v0.3a; criterion = paired difference in attacks stopped at or before the first H
+# against the best single system, 95 % template-bootstrap CI, Holm over the three combinations.
+version: v0_4_ensemble
+bases: [v0_1_baseline, v0_3a_direct]
+rules: [scanner, gate, max, noisy_or, stack]
+budgets: [0.05, 0.01]
+headline_budget: 0.05
+evaluations: [cv, lodo]
+stacker: {C: 1.0}
+bootstrap: {n_resamples: 2000, seed: 42}
+seed: 42

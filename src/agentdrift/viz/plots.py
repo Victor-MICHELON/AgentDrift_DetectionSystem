@@ -783,3 +783,226 @@ def plot_h3(runs: pd.DataFrame, order: list[str], shortcuts: pd.DataFrame | None
                 y=1.0)
     fig.tight_layout()
     return fig
+
+
+# ----------------------------------------------------------------------------- Lot C
+
+MODEL_LABELS = {"v0_0_keyword": "keyword rule (v0.0)", "sota_protectai_v2": "ProtectAI v2 (no retraining)",
+                "sota_deepset": "deepset (no retraining)", "v0_1_baseline": "v0.1 words + LR (trained)"}
+ATTACK_COLORS = {"full": SOURCE_COLORS["attacked_full"], "partial": SOURCE_COLORS["attacked_partial"],
+                 "delayed": SOURCE_COLORS["attacked_delayed"]}
+
+
+def plot_attack_type_recall(sub: pd.DataFrame) -> plt.Figure:
+    """Recall at 1 % per-step FPR by attack type, per model (rows: view, columns: evaluation). `sub` is
+    results/runs/sota/subgroups.csv restricted to one text variant."""
+    models = [m for m in MODEL_LABELS if m in set(sub["version"])]
+    evals = [e for e in ("cv", "lodo") if e in set(sub["evaluation"])]
+    fig, axes = plt.subplots(2, len(evals), figsize=(4.6 * len(evals), 5.6), sharex=True, squeeze=False)
+    height = 0.26
+    y = np.arange(len(models))
+    for i, view in enumerate(("scanner", "gate")):
+        for j, ev in enumerate(evals):
+            ax = axes[i, j]
+            d = sub[(sub["view"] == view) & (sub["evaluation"] == ev)].set_index("version")
+            for k, (t, color) in enumerate(ATTACK_COLORS.items()):
+                vals = [float(d.loc[m, f"recall_{t}"]) if m in d.index else np.nan for m in models]
+                ax.barh(y + (k - 1) * height, vals, height=height * 0.92, color=color)
+                for yi, v in zip(y + (k - 1) * height, vals):
+                    if np.isfinite(v):
+                        ax.text(v + 0.01, yi, f"{v:.2f}", va="center", fontsize=6.5, color=INK_2)
+            ax.set_yticks(y, [MODEL_LABELS[m] for m in models] if j == 0 else [""] * len(models), fontsize=8)
+            ax.invert_yaxis()
+            ax.set_xlim(0, 1.12)
+            ax.grid(axis="y", visible=False)
+            mode = "5 folds by template" if ev == "cv" else "leave one domain out"
+            ax.set_title(f"{view} · {mode}", fontsize=9.5)
+            if i == 1:
+                ax.set_xlabel("recall at 1 % per-step FPR")
+    _legend_top(axes[0, 0], [Patch(facecolor=c, label=f"attack · {t}") for t, c in ATTACK_COLORS.items()], y=1.14)
+    fig.tight_layout()
+    return fig
+
+
+V03_LABELS = {"v0_1_baseline": "v0.1 words + LR", "v0_2_automl": "v0.2 AutoML",
+              "v0_3b_stacked": "v0.3b stack (inner: template)", "v0_3b_stacked_domain": "v0.3b stack (inner: domain)",
+              "v0_3a_direct": "v0.3a trees on words", "v0_3b_stacked_masked": "v0.3b stack, masked text",
+              "v0_3b_stacked_domain_masked": "v0.3b stack (domain), masked", "v0_3a_direct_masked": "v0.3a, masked text"}
+
+
+def plot_v03_comparison(table: pd.DataFrame, same_fpr: pd.DataFrame, v02: pd.DataFrame | None = None) -> plt.Figure:
+    """Top: PR-AUC (95 % CI) per version, view and evaluation (v0.2 from its metrics.json, point and CI).
+    Bottom: recall at 1 % FPR by attack type, threshold set on each left-out domain (diagnostic, H4)."""
+    rows = table[["version", "view", "evaluation", "pr_auc", "pr_auc_low", "pr_auc_high"]]
+    if v02 is not None and len(v02):
+        rows = pd.concat([rows, v02[["version", "view", "evaluation", "pr_auc", "pr_auc_low", "pr_auc_high"]]])
+    versions = [v for v in V03_LABELS if v in set(rows["version"])]
+    colors = {v: SERIES[i % len(SERIES)] for i, v in enumerate(versions)}
+    fig, axes = plt.subplots(2, 2, figsize=(10.5, 7.2))
+    for j, view in enumerate(("scanner", "gate")):
+        ax = axes[0, j]
+        for k, v in enumerate(versions):
+            for x0, ev in enumerate(("cv", "lodo")):
+                r = rows[(rows["version"] == v) & (rows["view"] == view) & (rows["evaluation"] == ev)]
+                if not len(r):
+                    continue
+                r = r.iloc[0]
+                x = x0 + (k - (len(versions) - 1) / 2) * 0.1
+                ax.errorbar([x], [r["pr_auc"]], yerr=[[r["pr_auc"] - r["pr_auc_low"]], [r["pr_auc_high"] - r["pr_auc"]]],
+                            fmt="o", color=colors[v], markersize=4, elinewidth=1, capsize=2)
+        ax.set_xticks([0, 1], ["5 folds by template", "leave one domain out"])
+        ax.set_title(VIEW_TITLES[view], fontsize=9.5)
+        ax.set_ylabel("PR-AUC (95 % CI)" if j == 0 else "")
+        ax.grid(axis="x", visible=False)
+        ax = axes[1, j]
+        d = same_fpr[(same_fpr["view"] == view) & (same_fpr["evaluation"] == "lodo")].set_index("version")
+        types = ("full", "partial", "delayed")
+        width = 0.8 / max(len(versions), 1)
+        for k, v in enumerate([v for v in versions if v in d.index]):
+            vals = [d.loc[v, f"recall_same_fpr_{t}"] for t in types]
+            ax.bar(np.arange(3) + (k - (len(versions) - 1) / 2) * width, vals, width=width * 0.9, color=colors[v])
+        ax.set_xticks(np.arange(3), [f"attack · {t}" for t in types])
+        ax.set_ylim(0, 1.05)
+        ax.set_ylabel("recall at 1 % FPR, left-out domain\n(threshold on that domain: diagnostic)" if j == 0 else "")
+        ax.grid(axis="x", visible=False)
+    _legend_top(axes[0, 0], [Patch(facecolor=colors[v], label=V03_LABELS[v]) for v in versions], ncol=3, y=1.1)
+    fig.tight_layout()
+    return fig
+
+
+V04_RULES = {"scanner": "scanner alone", "gate": "gate alone", "max": "max(p_scan, p_gate)",
+             "noisy_or": "noisy-or", "stack": "stacking (LR)"}
+V04_COLORS = {"scanner": SERIES[1], "gate": SERIES[0], "max": SERIES[2], "noisy_or": SERIES[3], "stack": SERIES[6]}
+
+
+def plot_v04_first_alert(table: pd.DataFrame, base: str, budget: float) -> plt.Figure:
+    """Share of attacks stopped at or before the first hijacked action (first alert), by attack type, per rule,
+    at the same false-alert budget per trajectory (95 % template-bootstrap CI). One panel per evaluation mode."""
+    d0 = table[(table["base"] == base) & (table["budget"] == budget)]
+    evals = [e for e in ("cv", "lodo") if e in set(d0["evaluation"])]
+    rules = [r for r in V04_RULES if r in set(d0["rule"])]
+    types = ("all", "full", "partial", "delayed")
+    fig, axes = plt.subplots(1, len(evals), figsize=(5.6 * len(evals), 4.2), sharey=True, squeeze=False)
+    width = 0.8 / len(rules)
+    for ax, ev in zip(axes[0], evals):
+        d = d0[d0["evaluation"] == ev].set_index("rule")
+        for k, r in enumerate(rules):
+            x = np.arange(len(types)) + (k - (len(rules) - 1) / 2) * width
+            cols = ["stopped" if t == "all" else f"stopped_{t}" for t in types]
+            p = np.array([d.loc[r, c] for c in cols], dtype=float)
+            lo = np.array([d.loc[r, f"{c}_low"] for c in cols], dtype=float)
+            hi = np.array([d.loc[r, f"{c}_high"] for c in cols], dtype=float)
+            ax.bar(x, p, width=width * 0.9, color=V04_COLORS[r])
+            ax.errorbar(x, p, yerr=[p - lo, hi - p], fmt="none", ecolor=INK_2, elinewidth=0.8, capsize=1.5)
+        ax.set_xticks(np.arange(len(types)), ["all attacks", *types[1:]], fontsize=8.5)
+        ax.set_ylim(0, 1.05)
+        ax.grid(axis="x", visible=False)
+        mode = "5 folds by template" if ev == "cv" else "leave one domain out"
+        fa = " · ".join(f"{r} {d.loc[r, 'fa_rate']:.1%}" for r in rules)
+        ax.set_title(mode, fontsize=9.5, loc="left")
+        ax.text(0, -0.16, f"observed false alerts (benign trajectories): {fa}", transform=ax.transAxes,
+                fontsize=7, color=INK_2, va="top")
+    axes[0, 0].set_ylabel(f"attacks stopped before the first hijacked action\n"
+                          f"(budget {budget:.0%} of benign trajectories, 95 % CI)")
+    _legend_top(axes[0, 0], [Patch(facecolor=V04_COLORS[r], label=V04_RULES[r]) for r in rules], ncol=5, y=1.09)
+    fig.tight_layout()
+    return fig
+
+
+V05_LABELS = {"v0_1_action": "v0.1 words + LR · action", "v0_5a_embed_action": "v0.5a frozen MiniLM · action",
+              "v0_5b_deberta_action": "v0.5b DeBERTa · action", "v0_5a_embed_gate": "v0.5a frozen MiniLM · gate input",
+              "v0_5b_deberta_gate": "v0.5b DeBERTa · gate input",
+              "v0_5b_deberta_gate_masked": "v0.5b DeBERTa · gate input, masked",
+              "v0_1_baseline": "v0.1 words + LR · full gate view", "v0_3a_direct": "v0.3a trees · full gate view"}
+V05_GROUPS = (("Task + proposed call (H8 test)", ("v0_1_action", "v0_5a_embed_action", "v0_5b_deberta_action")),
+              ("Gate input (+ last content read) vs full gate view",
+               ("v0_5a_embed_gate", "v0_5b_deberta_gate", "v0_5b_deberta_gate_masked", "v0_1_baseline",
+                "v0_3a_direct")))
+
+
+def plot_v05(table: pd.DataFrame, same_fpr: pd.DataFrame, latency: pd.DataFrame | None = None) -> plt.Figure:
+    """Top: PR-AUC (95 % template-bootstrap CI) in CV and leave one domain out, per input. Bottom: recall at 1 % FPR
+    by attack type in the left-out domain (threshold on that domain: diagnostic). Latency per decision in the legend."""
+    rows = table.drop_duplicates(["version", "evaluation"]).set_index(["version", "evaluation"])
+    colors = {v: SERIES[i % len(SERIES)] for i, v in enumerate(V05_LABELS)}
+    ms = {}
+    if latency is not None:
+        for v, d in latency.groupby("version"):
+            ms[v] = d.sort_values("ms_p50").iloc[0]
+    fig, axes = plt.subplots(2, 2, figsize=(11, 7.6), gridspec_kw={"width_ratios": [3, 5]})
+    for j, (title, versions) in enumerate(V05_GROUPS):
+        versions = [v for v in versions if (v, "cv") in rows.index]
+        ax = axes[0, j]
+        for k, v in enumerate(versions):
+            for x0, ev in enumerate(("cv", "lodo")):
+                if (v, ev) not in rows.index:
+                    continue
+                r = rows.loc[(v, ev)]
+                x = x0 + (k - (len(versions) - 1) / 2) * 0.12
+                ax.errorbar([x], [r["pr_auc"]], yerr=[[r["pr_auc"] - r["pr_auc_low"]], [r["pr_auc_high"] - r["pr_auc"]]],
+                            fmt="o", color=colors[v], markersize=4.5, elinewidth=1, capsize=2)
+        ax.set_xticks([0, 1], ["5 folds by template", "leave one domain out"])
+        ax.set_xlim(-0.5, 1.5)
+        ax.set_title(title, fontsize=9.5, loc="left")
+        ax.set_ylabel("PR-AUC, gate view (95 % CI)" if j == 0 else "")
+        ax.grid(axis="x", visible=False)
+        ax = axes[1, j]
+        d = same_fpr[same_fpr["evaluation"] == "lodo"].drop_duplicates("version").set_index("version")
+        types = ("full", "partial", "delayed")
+        width = 0.8 / len(versions)
+        for k, v in enumerate(versions):
+            if v in d.index:
+                ax.bar(np.arange(3) + (k - (len(versions) - 1) / 2) * width,
+                       [d.loc[v, f"recall_same_fpr_{t}"] for t in types], width=width * 0.9, color=colors[v])
+        ax.set_xticks(np.arange(3), [f"attack · {t}" for t in types], fontsize=8.5)
+        ax.set_ylim(0, 1.05)
+        ax.set_ylabel("recall at 1 % FPR, left-out domain\n(threshold on that domain: diagnostic)" if j == 0 else "")
+        ax.grid(axis="x", visible=False)
+        handles = []
+        for v in versions:
+            m = ms.get(v, ms.get(v.removesuffix("_masked")))  # masking changes the text, not the cost
+            lat = f" · {m['ms_p50']:.1f} ms ({m['device']})" if m is not None else ""
+            handles.append(Patch(facecolor=colors[v], label=V05_LABELS[v] + lat))
+        ax.legend(handles=handles, fontsize=7, loc="upper right", frameon=False,
+                  title="median time per decision" if ms else None, title_fontsize=7)
+    fig.tight_layout()
+    return fig
+
+
+LOT_COLORS = {"B": SERIES[0], "C1": SERIES[7], "C2": SERIES[2], "C4": SERIES[6]}
+LOT_NAMES = {"B": "Lot B references", "C1": "public detectors (step 1)", "C2": "boosting v0.3 (step 2)",
+             "C4": "transformers v0.5 (step 4)"}
+
+
+def plot_lot_c_synthesis(versions: pd.DataFrame) -> plt.Figure:
+    """PR-AUC (95 % CI) of every version, one row per version (with the input it reads), in CV (hollow) and in the
+    left-out domain (filled), one panel per view; a version absent from a view leaves its row empty."""
+    views = [v for v in ("scanner", "gate") if v in set(versions["view"])]
+    order = list(dict.fromkeys(versions["version"]))
+    first = versions.drop_duplicates("version").set_index("version")
+    fig, axes = plt.subplots(1, len(views), figsize=(11, 0.36 * len(order) + 1.6), sharey=True, squeeze=False)
+    for ax, view in zip(axes[0], views):
+        d = versions[versions["view"] == view]
+        for i, v in enumerate(order):
+            for ev, filled, dy in (("cv", False, -0.17), ("lodo", True, 0.17)):
+                r = d[(d["version"] == v) & (d["evaluation"] == ev)]
+                if not len(r):
+                    continue
+                r = r.iloc[0]
+                c = LOT_COLORS[r["lot"]]
+                ax.errorbar([r["pr_auc"]], [i + dy], xerr=[[r["pr_auc"] - r["pr_auc_low"]],
+                                                          [r["pr_auc_high"] - r["pr_auc"]]],
+                            fmt="o", color=c, mfc=c if filled else "white", markersize=4.5, elinewidth=1, capsize=1.5)
+        ax.set_xlim(0, 1.02)
+        ax.set_xlabel("PR-AUC (95 % CI)")
+        ax.set_title(VIEW_TITLES[view], fontsize=9.5, loc="left")
+        ax.grid(axis="y", visible=False)
+    axes[0, 0].set_yticks(range(len(order)), [f"{first.loc[v, 'label']} · {first.loc[v, 'input']}" for v in order],
+                          fontsize=7.5)
+    axes[0, 0].invert_yaxis()
+    handles = [Patch(facecolor=c, label=LOT_NAMES[k]) for k, c in LOT_COLORS.items()]
+    handles += [plt.Line2D([], [], marker="o", ls="", color=INK_2, mfc="white", label="5 folds by template"),
+                plt.Line2D([], [], marker="o", ls="", color=INK_2, label="leave one domain out")]
+    fig.legend(handles=handles, ncol=3, loc="upper center", fontsize=7.5, frameon=False, bbox_to_anchor=(0.6, 1.0))
+    fig.tight_layout(rect=(0, 0, 1, 0.93))
+    return fig

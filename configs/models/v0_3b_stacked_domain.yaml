@@ -1,0 +1,21 @@
+# v0.3b — boosting on the residual (Lot C step 2, KAN-23, H4): v0.1 text score (inner out-of-fold) + word-free
+# blocks (gate: structure, provenance, cues; scanner: cues, from H1) -> LightGBM, text score monotone increasing,
+# 20 Optuna trials on the inner splits (domain: one training domain left out, selection for an unseen domain),
+# Platt calibration on the best trial's inner out-of-fold scores, thresholds from them. models/boosting.py.
+version: v0_3b_stacked_domain
+kind: model
+description: LightGBM on the v0.1 text score + word-free blocks, monotone in the text score, tuned on inner splits by domain.
+views: [scanner, gate]
+text: anon
+include_thought: false
+columns: null
+uses_position: false
+evaluation: cv
+inner: domain
+model:
+  factory: agentdrift.models.boosting:stacked_boosting
+  params: {Cs: [0.3, 1.0, 3.0, 10.0], n_trials: 20, max_trees: 2000, early_stopping: 50, monotone_text: true, seed: 42, n_jobs: 8}
+threshold_source: estimator
+target_fpr: [0.01, 0.002]
+bootstrap: {n_resamples: 2000, seed: 42}
+seed: 42

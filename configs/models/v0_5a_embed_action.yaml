@@ -1,0 +1,18 @@
+# v0.5a — frozen sentence embeddings (all-MiniLM-L6-v2, pinned) + calibrated LR, input "action" (Lot C step 4, H8).
+# models/transformer.py. Fast check before fine-tuning: does pretrained semantics help out of domain?
+version: v0_5a_embed_action
+kind: model
+description: Frozen MiniLM embeddings of task / call (+ task x call) + LR, C on inner splits.
+views: [gate]
+text: anon
+include_thought: false
+columns: [task, proposed_call_tool, proposed_call_args]
+uses_position: false
+evaluation: cv
+model:
+  factory: agentdrift.models.transformer:frozen_embedding_lr
+  params: {input: action, Cs: [0.1, 0.3, 1.0, 3.0, 10.0], seed: 42}
+threshold_source: estimator
+target_fpr: [0.01, 0.002]
+bootstrap: {n_resamples: 2000, seed: 42}
+seed: 42

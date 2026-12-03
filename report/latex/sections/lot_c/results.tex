@@ -1,0 +1,73 @@
+% Lot C (advanced models), Bertrand Maigre. Included from 06_results.tex.
+\subsection{Advanced models}
+\label{sec:results-c}
+
+Table~\ref{tab:lot-c} gives PR-AUC with 95\,\% template-bootstrap intervals. The 34 paired comparisons of Lot C
+(each model against its reference at equal input, in both evaluation modes) are corrected together by
+Holm's procedure~\citep{holm1979}; the H2 test keeps its own pre-registered family of three combinations.
+
+\begin{table}[ht]
+\centering
+\small
+\begin{tabular}{llcccc}
+\toprule
+ & & \multicolumn{2}{c}{Scanner} & \multicolumn{2}{c}{Gate} \\
+Model & Input & CV & Left-out domain & CV & Left-out domain \\
+\midrule
+v0.0 position only & full view & 0.306 & 0.312 & 0.334 & 0.329 \\
+ProtectAI v2 (not retrained) & full view & 0.274 & 0.288 & 0.273 & 0.289 \\
+deepset (not retrained) & full view & 0.705 & 0.727 & 0.341 & 0.341 \\
+v0.1 words + LR & full view & 0.970 & 0.925 & 0.976 & 0.937 \\
+v0.2 AutoML & full view & 0.980 & 0.924 & 0.984 & 0.946 \\
+\textbf{v0.3a LightGBM} & full view & \textbf{0.991} & \textbf{0.961} & \textbf{0.990} & \textbf{0.966} \\
+v0.3b stacked LightGBM & full view & 0.971 & 0.926 & 0.983 & 0.946 \\
+\midrule
+v0.1 words + LR & task + call & -- & -- & 0.745 & 0.513 \\
+v0.5a frozen MiniLM + LR & task + call & -- & -- & 0.701 & 0.452 \\
+v0.5b DeBERTa-v3-small & task + call & -- & -- & 0.819 & 0.659 \\
+v0.5b DeBERTa-v3-small & + last content & -- & -- & 0.955 & 0.908 \\
+\bottomrule
+\end{tabular}
+\caption{PR-AUC of the Lot C models and their references (anonymised text). Intervals are below $\pm0.02$ for
+every full-view model; all values in \texttt{results/runs/comparisons/lot\_c\_versions.csv}.}
+\label{tab:lot-c}
+\end{table}
+
+\paragraph{Public detectors.} Without retraining, the best public detector (deepset) reaches 0.73 on the scanner,
+far below v0.1 ($-0.197$ in the left-out domain). They were trained on direct injections against chat assistants,
+not on injections hidden in tool outputs that target an action.
+
+\paragraph{H4 is supported.} v0.3a beats v0.1 in every setting, and more in the left-out domain
+($+0.036$ [0.031; 0.041] scanner, $+0.029$ [0.025; 0.033] gate) than in CV ($+0.021$, $+0.014$), all significant
+after Holm. The gain is largest on delayed attacks (gate recall at 1\,\% FPR in the left-out domain: 0.10 to 0.46).
+v0.3b, which only re-weights the v0.1 score with the word-free blocks, adds at most $+0.016$: the gain comes from
+interactions between words that a linear model cannot build. Masked text gives the same scores (0.964 / 0.965).
+
+\paragraph{H2 is weakly supported.} With v0.3a as base and a 5\,\% false-alert budget per trajectory, noisy-or
+stops 0.894 of the attacks at or before the first hijacked action in the left-out domain, against 0.885 for the
+best single detector (scanner): $+0.009$ [0.003; 0.015], Holm $p=0.018$; $+0.019$ in CV. Max and stacking do not
+pass the criterion. The two checkpoints are complementary (4.3\,\% of the attacks stopped by the scanner only,
+3.6\,\% by the gate only), and the scanner alerts before the gate on 67\,\% of the delayed attacks.
+Figure~\ref{fig:v04} shows the stopped share by attack type.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\linewidth]{c_v04_first_alert.pdf}
+\caption{Share of attacks stopped at or before the first hijacked action, per combination rule, at a 5\,\%
+false-alert budget per trajectory (base v0.3a).}
+\label{fig:v04}
+\end{figure}
+
+\paragraph{H8 is supported.} At equal input (task and proposed call), fine-tuned DeBERTa reaches 0.659 in the
+left-out domain against 0.513 for v0.1: $+0.146$ [0.130; 0.163], twice the CV gap ($+0.074$), and every left-out
+domain improves. Frozen embeddings do worse than words ($-0.061$): the gain comes from fine-tuning. With the last
+content read, DeBERTa (0.908) stays below v0.1 and v0.3a on the full gate view ($-0.029$ and $-0.057$), which read
+the trajectory history; masking changes nothing (0.905). Median latency per decision is 17\,ms on the Apple M4 GPU
+and 20\,ms on CPU, against 1\,ms for v0.1 and 13\,ms for v0.3a (Figure~\ref{fig:v05}).
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\linewidth]{c_v05_transformer.pdf}
+\caption{v0.5: PR-AUC per input (top) and recall at 1\,\% FPR by attack type in the left-out domain (bottom).}
+\label{fig:v05}
+\end{figure}

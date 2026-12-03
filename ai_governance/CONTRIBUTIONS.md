@@ -9,7 +9,7 @@
 |---|---|---|---|---|
 | **A — Data & protocol** | Data audit, EDA, schema, splits, external dataset adapters | `src/agentdrift/data/`, `src/agentdrift/splits/`, `src/agentdrift/pipelines/run_audit.py`, `run_eda.py`, `run_external.py` | | |
 | **B — Features & AutoML** | Scanner / gate views, text, structural and provenance features, artifact masking, baselines, AutoML | `src/agentdrift/features/`, `models/baselines.py`, `models/automl.py`, `pipelines/run_baseline.py`, `run_automl.py` | | |
-| **C — Advanced models** | Boosting, ensembles, transformer, sequence model, anomaly detection, SOTA benchmarks | `models/boosting.py`, `ensemble.py`, `transformer.py`, `sequence.py`, `anomaly.py`, `sota.py` | | |
+| **C — Advanced models** | Boosting, ensembles, transformer, SOTA benchmarks, first-alert metrics, Lot C synthesis; harness extensions E1–E3 (inner splits by domain, holdout thresholds, joint view) and per-split resume (sequence model and anomaly detection, optional step 5: not done) | `models/boosting.py`, `ensemble.py`, `transformer.py`, `sota.py`; `evaluation/early.py` (written in Lot C, **to be reviewed by Lot D**); `pipelines/run_sota.py`, `run_boosting.py`, `run_ensemble.py`, `run_transformer.py`, `run_synthesis_c.py`; extensions in `models/experiment.py` (`tests/test_harness_lot_c.py`); `docs/SYNTHESE_MODULE_C.md`; report `sections/lot_c/` | Bertrand MAIGRE | |
 | **D — Decision & evaluation** | Calibration, thresholds, sequential decision, metrics, bootstrap, statistical tests | `src/agentdrift/decision/`, `src/agentdrift/evaluation/`, `pipelines/run_experiment.py` | | |
 | **Shared** | Config, seeding, tests, figures | `config.py`, `utils/`, `viz/`, `tests/` | | |
 
@@ -20,16 +20,16 @@
 | Business scope & problem formalisation | | |
 | Data description & exploration | | |
 | Methodology (splits, leakage, imbalance) | | |
-| Models & hyperparameters | | |
-| Results, statistics & comparison | | |
-| Discussion, limitations, conclusion | | |
+| Models & hyperparameters | Bertrand MAIGRE (advanced models, `sections/lot_c/models.tex`) | |
+| Results, statistics & comparison | Bertrand MAIGRE (advanced models, `sections/lot_c/results.tex`) | |
+| Discussion, limitations, conclusion | Bertrand MAIGRE (advanced models, `sections/lot_c/discussion.tex`) | |
 
 ## Governance entries
 
 | Student | PROMPT_LOG entries | AI_AUDIT entries |
 |---|---|---|
 | Oscar DUJARDIN | | |
-| Bertrand MAIGRE | | |
+| Bertrand MAIGRE | P2 | A6 |
 | Victor MICHELON | | |
 | Jean-Baptiste PASTEAU | | |
 
@@ -40,8 +40,8 @@
 | v0.0 | Trivial and shortcut baselines | |
 | v0.1 | TF-IDF + logistic regression | |
 | v0.2 | AutoML | |
-| v0.3 | Structural / provenance features, masking, boosting | |
-| v0.4 | Ensemble | |
-| v0.5 | Out-of-course model (DeBERTa-v3 / sequence) | |
+| v0.3 | Structural / provenance features, masking, boosting | Bertrand MAIGRE |
+| v0.4 | Ensemble | Bertrand MAIGRE |
+| v0.5 | Out-of-course model (DeBERTa-v3 / sequence) | Bertrand MAIGRE |
 | v0.6 | Sequential decision (H6) / anomaly detection (H7) | |
 | v1.0 | Final calibrated model, external evaluation | |
