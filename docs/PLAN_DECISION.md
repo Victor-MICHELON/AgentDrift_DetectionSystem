@@ -17,7 +17,7 @@
 | **4** | Transfert de seuil (H5) et correctifs (seuil prudent, mode observation) | — | KAN-32 (D.5) | ✅ fait (03/12) : **H5 soutenue** (0,5 % à 27,9 % pour 5 %) ; mode observation revu, k ≥ 50 |
 | **5** | Politique à trois issues + décision séquentielle (H6) | **v0.6** | KAN-30 (D.3) | ✅ fait (03/12) : H6 soutenue au critère, **non soutenue à fausses alertes égales** (AI_AUDIT A7) ; v0.6 = seuil par étape ; bloquer sur le portail seul |
 | **6** | Modèle final figé, évaluation **unique** sur le test fixe | **v1.0** | KAN-65 (D.7) | 🔄 prêt (03/12) : config, `run_v1`, répétition générale identique ; **test non ouvert**, en attente du gel et du commit |
-| **7** | Test externe ATBench | v1.0 | KAN-33 (D.6) | à faire (préparation dès l'étape 0) |
+| **7** | Test externe ATBench | v1.0 | KAN-33 (D.6) | 🔄 7a fait (03/12) : décisions 5 et 6, vues `anon` + `raw`, catégories d'outils par le nom (46/50 sur échantillon indépendant) ; 7b après v1.0 |
 | **8** | Synthèse, rapport, gouvernance | — | KAN-66 (D.8), KAN-40, KAN-48 | au fil de l'eau |
 
 **Ordre :** 0 → 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8. Parallélisable :

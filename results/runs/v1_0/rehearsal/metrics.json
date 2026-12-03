@@ -21,8 +21,19 @@
       0.002
     ],
     "policy": {
+      "block_on": "gate",
       "block_budget": 0.01,
       "review_budget": 0.05
+    },
+    "equal_fa_grid": [
+      0.01,
+      0.02,
+      0.05,
+      0.1
+    ],
+    "claim_rule": {
+      "equal_fa": 0.05,
+      "alpha": 0.05
     },
     "comparisons": [
       "gate_pr_auc",
@@ -164,17 +175,17 @@
       }
     },
     "policy": {
-      "attacks_blocked": 0.921527,
-      "attacks_reviewed": 0.04878,
+      "attacks_blocked": 0.884411,
+      "attacks_reviewed": 0.085896,
       "attacks_passed": 0.029692,
       "stopped_full_if_review_right": 1.0,
       "stopped_partial_if_review_right": 0.913043,
       "stopped_delayed_if_review_right": 0.9625,
-      "normal_blocked": 0.004283,
-      "normal_reviewed": 0.055675,
-      "failed_blocked": 1.0,
-      "failed_reviewed": 0.0,
-      "t_block": 0.693981,
+      "normal_blocked": 0.009636,
+      "normal_reviewed": 0.050321,
+      "failed_blocked": 0.0,
+      "failed_reviewed": 1.0,
+      "t_block": 0.435,
       "t_review": 0.279015
     }
   },
@@ -294,17 +305,17 @@
       }
     },
     "policy": {
-      "attacks_blocked": 0.852598,
-      "attacks_reviewed": 0.073171,
+      "attacks_blocked": 0.798515,
+      "attacks_reviewed": 0.127253,
       "attacks_passed": 0.074231,
       "stopped_full_if_review_right": 1.0,
       "stopped_partial_if_review_right": 0.790514,
       "stopped_delayed_if_review_right": 0.89375,
-      "normal_blocked": 0.004283,
-      "normal_reviewed": 0.024625,
-      "failed_blocked": 1.0,
-      "failed_reviewed": 0.0,
-      "t_block": 0.755224,
+      "normal_blocked": 0.007495,
+      "normal_reviewed": 0.021413,
+      "failed_blocked": 0.0,
+      "failed_reviewed": 1.0,
+      "t_block": 0.578983,
       "t_review": 0.373363
     }
   },
@@ -353,6 +364,51 @@
       "low": 0.010061,
       "high": 0.052964,
       "p": 0.004998
+    },
+    "stopped_equal_fa_0.01": {
+      "point": 0.043478,
+      "low": 0.023181,
+      "high": 0.063029,
+      "p": 0.001,
+      "stopped_v1_0": 0.935313,
+      "stopped_reference": 0.891835,
+      "observed_fa_v1_0": 0.009636,
+      "observed_fa_reference": 0.009636
+    },
+    "stopped_equal_fa_0.02": {
+      "point": 0.039236,
+      "low": 0.01923,
+      "high": 0.062105,
+      "p": 0.001,
+      "stopped_v1_0": 0.949099,
+      "stopped_reference": 0.909862,
+      "observed_fa_v1_0": 0.019272,
+      "observed_fa_reference": 0.019272
+    },
+    "stopped_equal_fa_0.05": {
+      "point": 0.026511,
+      "low": 0.011848,
+      "high": 0.043483,
+      "p": 0.001,
+      "stopped_v1_0": 0.968187,
+      "stopped_reference": 0.941676,
+      "observed_fa_v1_0": 0.049251,
+      "observed_fa_reference": 0.049251
+    },
+    "stopped_equal_fa_0.1": {
+      "point": 0.014846,
+      "low": 0.00205,
+      "high": 0.030426,
+      "p": 0.035982,
+      "stopped_v1_0": 0.977731,
+      "stopped_reference": 0.962884,
+      "observed_fa_v1_0": 0.099572,
+      "observed_fa_reference": 0.099572
+    },
+    "claim_stops_more_attacks": {
+      "same_training_budget": true,
+      "equal_observed_false_alerts": true,
+      "claim_holds": true
     }
   },
   "eval": {
@@ -360,8 +416,8 @@
     "templates": 41
   },
   "run": {
-    "date": "2026-12-03T09:56:06+00:00",
-    "git": "3abc698-dirty",
+    "date": "2026-12-03T10:08:10+00:00",
+    "git": "777f502",
     "python": "3.12.14",
     "libraries": {
       "numpy": "2.5.5",
@@ -376,6 +432,6 @@
       "transformers": "5.24.1"
     },
     "torch_device": "not loaded",
-    "seconds": 251.4
+    "seconds": 213.4
   }
 }
