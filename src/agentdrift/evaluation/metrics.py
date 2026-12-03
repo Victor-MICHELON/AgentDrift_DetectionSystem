@@ -1,7 +1,8 @@
 """Calibration metrics: Brier score, expected calibration error (ECE), reliability table.
 
-Written by Lot B for the v0.1 calibration study (KAN-20, Step 2.3); Lot D (KAN-28 / KAN-29) owns this module and
-extends it with the first-alert metrics. Ranking metrics (PR-AUC, ROC-AUC, recall at a fixed FPR) live in
+Written by Lot B for the v0.1 calibration study (KAN-20, Step 2.3); owned by Lot D (KAN-28 / KAN-29), reviewed on
+03/12/2026 (tests/test_early_review.py: Brier against sklearn, ECE on hand-computed cases; non-binary labels are now
+refused instead of truncated). First-alert metrics live in `evaluation/early.py`. Ranking metrics (PR-AUC, ROC-AUC, recall at a fixed FPR) live in
 `evaluation/bootstrap.py`.
 
 Why these and how the bins are chosen:
@@ -24,14 +25,15 @@ DEFAULT_BINS = 10
 
 
 def _check(prob, y) -> tuple[np.ndarray, np.ndarray]:
-    prob, y = np.asarray(prob, dtype=float), np.asarray(y).astype(int)
+    prob, y = np.asarray(prob, dtype=float), np.asarray(y, dtype=float)
     if prob.shape != y.shape or prob.ndim != 1:
         raise ValueError("prob and y must be 1-D arrays of the same length")
     if np.isnan(prob).any() or (prob < 0).any() or (prob > 1).any():
         raise ValueError("calibration metrics need probabilities in [0, 1]")
+    # Checked BEFORE the cast to int: casting first silently truncated a label of 0.5 to 0 (Lot D review, 03/12).
     if not np.isin(y, (0, 1)).all():
         raise ValueError("y must be binary 0 / 1")
-    return prob, y
+    return prob, y.astype(int)
 
 
 def is_probability(score) -> bool:
