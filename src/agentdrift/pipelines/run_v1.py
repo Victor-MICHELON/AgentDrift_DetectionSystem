@@ -36,6 +36,7 @@ from agentdrift.decision import policy as P
 from agentdrift.decision.sequential import statistic
 from agentdrift.decision.thresholds import budget_threshold, negatives, trajectory_peaks
 from agentdrift.evaluation import early
+from agentdrift.features.structural import tool_risk_status
 from agentdrift.evaluation.bootstrap import cluster_bootstrap, interval, point_estimate
 from agentdrift.evaluation.scores import check_scores, load_scores
 from agentdrift.evaluation.stats_tests import bootstrap_p, holm, paired_bootstrap_diff, percentile_ci
@@ -241,6 +242,8 @@ def main(argv: list[str] | None = None) -> int:
     report["comparison"] = compare(res["base"], res["reference"], cfg, n, seed)
     report["eval"] = {"trajectories": int(res["base"]["traj"].shape[0]),
                       "templates": int(res["base"]["traj"]["template_id"].nunique())}
+    report["latency"] = {v: dict(tables[v].attrs.get("latency", {})) for v in ("base", "reference")}
+    report["tool_risk_status"] = tool_risk_status()      # table of tool categories used by the structure block
     report["run"] = run_info(time.perf_counter() - start)
     out_dir.mkdir(parents=True, exist_ok=True)
     tables["base"].to_parquet(out_dir / "scores.parquet", index=False)
@@ -251,6 +254,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{v:9s} gate PR-AUC {report[v]['views']['gate']['pr_auc']['point']:.4f}  scanner PR-AUC "
               f"{report[v]['views']['scanner']['pr_auc']['point']:.4f}  stopped@{hb} {fa['stopped']:.4f}  "
               f"FA {fa['fa_rate']:.4f}")
+    for v, lat in report["latency"].items():
+        print(f"latency {v}: {lat.get('single_ms_per_decision', float('nan')):.1f} ms per decision (one row at a time), "
+              f"{lat.get('batch_ms_per_decision', float('nan')):.2f} ms in batch, CPU")
+    print("tool_risk.yaml status:", report["tool_risk_status"])
     if args.rehearsal:
         print("reproduction of the CV table:", report["reproduction_of_cv_fold"])
     c = report["comparison"]

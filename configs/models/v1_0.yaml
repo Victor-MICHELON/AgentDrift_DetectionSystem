@@ -3,7 +3,7 @@
 # unless: frozen is true, the git working tree has no uncommitted change, and no final run exists yet. Before setting
 # frozen: true, write in the JOURNAL the choices below with the reasons (H5, H6, policy) and commit.
 version: v1_0
-frozen: false
+frozen: true
 
 base: v0_3a_direct            # detectors: v0.3a on the scanner and the gate (SYNTHESE_MODULE_C §8)
 reference: v0_1_baseline      # baseline compared on the same test trajectories (paired)

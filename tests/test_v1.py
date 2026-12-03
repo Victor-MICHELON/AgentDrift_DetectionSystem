@@ -96,3 +96,17 @@ def test_gate_blocking_threshold_comes_from_the_gate_on_training_rows_only():
     ev = flipped["part"] == "eval"
     flipped.loc[ev, "p_gate"] = 1 - flipped.loc[ev, "p_gate"]            # evaluated gate scores changed
     assert V.evaluate(flipped, cfg, 50, 0)["policy"]["t_block"] == a["policy"]["t_block"]
+
+
+def test_latency_measures_without_touching_scores(monkeypatch):
+    """`_latency` only times the scoring calls: one decision = one row of each view, never a changed score."""
+    import numpy as np
+    import pandas as pd
+    from agentdrift.models import ensemble as M
+    calls = []
+    monkeypatch.setattr(M, "score", lambda est, X: calls.append(len(X)) or np.zeros(len(X)))
+    view = type("V", (), {"X": pd.DataFrame({"a": range(10)})})()
+    out = M._latency(None, view, np.arange(10), None, view, np.arange(10), batch_s=0.01, n_single=4)
+    assert out["decisions"] == 10 and out["single_sample"] == 4 and out["device"] == "cpu"
+    assert out["batch_ms_per_decision"] == 1.0 and out["single_ms_per_decision"] >= 0
+    assert calls == [1] * 8                      # 4 decisions x (gate row + scanner row), one row at a time

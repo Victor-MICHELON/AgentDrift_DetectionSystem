@@ -415,9 +415,26 @@
     "trajectories": 2120,
     "templates": 41
   },
+  "latency": {
+    "base": {
+      "decisions": 12082,
+      "batch_ms_per_decision": 0.143161,
+      "single_ms_per_decision": 23.77692,
+      "single_sample": 200,
+      "device": "cpu"
+    },
+    "reference": {
+      "decisions": 12082,
+      "batch_ms_per_decision": 0.08338,
+      "single_ms_per_decision": 1.973968,
+      "single_sample": 200,
+      "device": "cpu"
+    }
+  },
+  "tool_risk_status": "validated",
   "run": {
-    "date": "2026-12-03T10:08:10+00:00",
-    "git": "777f502",
+    "date": "2026-12-03T10:55:12+00:00",
+    "git": "403c508-dirty",
     "python": "3.12.14",
     "libraries": {
       "numpy": "2.5.5",
@@ -432,6 +449,6 @@
       "transformers": "5.24.1"
     },
     "torch_device": "not loaded",
-    "seconds": 213.4
+    "seconds": 226.9
   }
 }
