@@ -10,13 +10,13 @@
 
 | # | Étape | Version | Ticket | Statut |
 |---|---|---|---|---|
-| **0** | Mise en place : environnement, table des scores (réutilise `ensemble.base_scores`), contrôle de reproduction | — | KAN-28 | 🔄 code et tests faits (03/12) ; reproduction en cours |
+| **0** | Mise en place : environnement, table des scores (réutilise `ensemble.base_scores`), contrôle de reproduction | — | KAN-28 | ✅ fait (03/12) : 4 tables reproduites à 5·10⁻⁷ |
 | **1** | Contrat des scores, relecture des métriques (`early.py`, Brier / ECE), décisions en suspens (`y_traj`, tentatives résistées) | — | KAN-28 (D.1) | ✅ fait (03/12) : 21 tests de relecture, 2 défauts latents corrigés, `y_traj` et tentatives résistées tranchés |
 | **2** | Tests statistiques regroupés (`evaluation/stats_tests.py`) | — | KAN-31 (D.4) | ✅ fait (03/12) : une implémentation, `bootstrap_p` corrigé (+1), permutation par gabarit validée par simulation (4,6 % contre 37,8 %), seuil refixé ×1,06–1,38 |
-| **3** | Calibration : qualité en CV et hors domaine, calibration de la combinaison | — | KAN-29 (D.2) | à faire |
-| **4** | Transfert de seuil (H5) et correctifs (seuil prudent, mode observation) | — | KAN-32 (D.5) | à faire |
-| **5** | Politique à trois issues + décision séquentielle (H6) | **v0.6** | KAN-30 (D.3) | à faire |
-| **6** | Modèle final figé, évaluation **unique** sur le test fixe | **v1.0** | KAN-65 (D.7) | à faire |
+| **3** | Calibration : qualité en CV et hors domaine, calibration de la combinaison | — | KAN-29 (D.2) | ✅ fait (03/12) : v0.3a calibré hors domaine (ECE 0,008), v0.1 sous-estime ; noisy-or trop confiant (pente 0,48), isotonique |
+| **4** | Transfert de seuil (H5) et correctifs (seuil prudent, mode observation) | — | KAN-32 (D.5) | ✅ fait (03/12) : **H5 soutenue** (0,5 % à 27,9 % pour 5 %) ; mode observation revu, k ≥ 50 |
+| **5** | Politique à trois issues + décision séquentielle (H6) | **v0.6** | KAN-30 (D.3) | ✅ fait (03/12) : H6 soutenue au critère, **non soutenue à fausses alertes égales** (AI_AUDIT A7) ; v0.6 = seuil par étape ; bloquer sur le portail seul |
+| **6** | Modèle final figé, évaluation **unique** sur le test fixe | **v1.0** | KAN-65 (D.7) | 🔄 prêt (03/12) : config, `run_v1`, répétition générale identique ; **test non ouvert**, en attente du gel et du commit |
 | **7** | Test externe ATBench | v1.0 | KAN-33 (D.6) | à faire (préparation dès l'étape 0) |
 | **8** | Synthèse, rapport, gouvernance | — | KAN-66 (D.8), KAN-40, KAN-48 | au fil de l'eau |
 

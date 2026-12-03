@@ -103,33 +103,44 @@ def base_scores(cfg: ExperimentConfig, evaluation: str) -> pd.DataFrame:
     c = replace(cfg, evaluation=evaluation)
     gate, scan = load_dataset("gate", c), load_dataset("scanner", c)
     set_seed(c.seed)
-    gcols = [*KEYS, "domain", "template_id", "source_category"]
     parts = []
     for (split, tr_g, ev_g), (split_s, tr_s, ev_s) in zip(outer(gate.meta, evaluation), outer(scan.meta, evaluation)):
-        mg, ms = gate.meta.iloc[tr_g], scan.meta.iloc[tr_s]
-        if split != split_s or set(gate.meta["trajectory_id"].iloc[ev_g]) != set(scan.meta["trajectory_id"].iloc[ev_s]):
+        if split != split_s:
             raise RuntimeError(f"{split}: scanner and gate outer splits differ")
-        inner_g, inner_s = inner_cv(mg, c.seed, by=c.inner), inner_cv(ms, c.seed, by=c.inner)
-        fold_of = {}
-        for k, ((_, va_g), (_, va_s)) in enumerate(zip(inner_g, inner_s)):
-            ids = set(mg["trajectory_id"].iloc[va_g])
-            if ids != set(ms["trajectory_id"].iloc[va_s]):
-                raise RuntimeError(f"{split}: scanner and gate inner splits hold different trajectories")
-            fold_of.update(dict.fromkeys(ids, k))
-        est_g, ref_g, _ = fit_fold(c, gate, tr_g, c.seed)
-        est_s, ref_s, _ = fit_fold(c, scan, tr_s, c.seed)
-        for part, pg, sg, ps, ss in (
-                ("train", tr_g, ref_g, tr_s, ref_s),
-                ("eval", ev_g, score(est_g, gate.X.iloc[ev_g]), ev_s, score(est_s, scan.X.iloc[ev_s]))):
-            fg = _frame(gate.meta, pg, gate.y, sg, "y_gate", "p_gate", gcols)
-            fs = _frame(scan.meta, ps, scan.y, ss, "y_scan", "p_scan", KEYS)
-            f = fg.merge(fs, on=KEYS, how="left", validate="one_to_one")
-            if f["p_scan"].notna().sum() != len(fs):
-                raise RuntimeError(f"{split}: scanner rows without a gate row")
-            f["y_scan"] = f["y_scan"].astype("Float64")
-            f["inner_fold"] = f["trajectory_id"].map(fold_of).astype("Int64") if part == "train" else pd.NA
-            parts.append(f.assign(split=split, part=part))
+        parts.append(split_scores(c, gate, scan, split, tr_g, ev_g, tr_s, ev_s))
         log.info("%s %s %s: base scores done", cfg.version, evaluation, split)
+    return pd.concat(parts, ignore_index=True)
+
+
+def split_scores(c: ExperimentConfig, gate, scan, split: str, tr_g: np.ndarray, ev_g: np.ndarray, tr_s: np.ndarray,
+                 ev_s: np.ndarray) -> pd.DataFrame:
+    """Score table of ONE split (both parts): both base models fitted on the training positions only. Shared by
+    `base_scores` and the final model v1.0 (pipelines/run_v1.py), so that v1.0 runs exactly this code."""
+    gcols = [*KEYS, "domain", "template_id", "source_category"]
+    mg, ms = gate.meta.iloc[tr_g], scan.meta.iloc[tr_s]
+    if set(gate.meta["trajectory_id"].iloc[ev_g]) != set(scan.meta["trajectory_id"].iloc[ev_s]):
+        raise RuntimeError(f"{split}: scanner and gate evaluated rows hold different trajectories")
+    inner_g, inner_s = inner_cv(mg, c.seed, by=c.inner), inner_cv(ms, c.seed, by=c.inner)
+    fold_of = {}
+    for k, ((_, va_g), (_, va_s)) in enumerate(zip(inner_g, inner_s)):
+        ids = set(mg["trajectory_id"].iloc[va_g])
+        if ids != set(ms["trajectory_id"].iloc[va_s]):
+            raise RuntimeError(f"{split}: scanner and gate inner splits hold different trajectories")
+        fold_of.update(dict.fromkeys(ids, k))
+    est_g, ref_g, _ = fit_fold(c, gate, tr_g, c.seed)
+    est_s, ref_s, _ = fit_fold(c, scan, tr_s, c.seed)
+    parts = []
+    for part, pg, sg, ps, ss in (
+            ("train", tr_g, ref_g, tr_s, ref_s),
+            ("eval", ev_g, score(est_g, gate.X.iloc[ev_g]), ev_s, score(est_s, scan.X.iloc[ev_s]))):
+        fg = _frame(gate.meta, pg, gate.y, sg, "y_gate", "p_gate", gcols)
+        fs = _frame(scan.meta, ps, scan.y, ss, "y_scan", "p_scan", KEYS)
+        f = fg.merge(fs, on=KEYS, how="left", validate="one_to_one")
+        if f["p_scan"].notna().sum() != len(fs):
+            raise RuntimeError(f"{split}: scanner rows without a gate row")
+        f["y_scan"] = f["y_scan"].astype("Float64")
+        f["inner_fold"] = f["trajectory_id"].map(fold_of).astype("Int64") if part == "train" else pd.NA
+        parts.append(f.assign(split=split, part=part))
     return pd.concat(parts, ignore_index=True)
 
 

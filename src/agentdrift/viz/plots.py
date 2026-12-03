@@ -788,7 +788,8 @@ def plot_h3(runs: pd.DataFrame, order: list[str], shortcuts: pd.DataFrame | None
 # ----------------------------------------------------------------------------- Lot C
 
 MODEL_LABELS = {"v0_0_keyword": "keyword rule (v0.0)", "sota_protectai_v2": "ProtectAI v2 (no retraining)",
-                "sota_deepset": "deepset (no retraining)", "v0_1_baseline": "v0.1 words + LR (trained)"}
+                "sota_deepset": "deepset (no retraining)", "v0_1_baseline": "v0.1 words + LR (trained)",
+                "v0_3a_direct": "v0.3a LightGBM, words + blocks"}
 ATTACK_COLORS = {"full": SOURCE_COLORS["attacked_full"], "partial": SOURCE_COLORS["attacked_partial"],
                  "delayed": SOURCE_COLORS["attacked_delayed"]}
 
@@ -1005,4 +1006,148 @@ def plot_lot_c_synthesis(versions: pd.DataFrame) -> plt.Figure:
                 plt.Line2D([], [], marker="o", ls="", color=INK_2, label="leave one domain out")]
     fig.legend(handles=handles, ncol=3, loc="upper center", fontsize=7.5, frameon=False, bbox_to_anchor=(0.6, 1.0))
     fig.tight_layout(rect=(0, 0, 1, 0.93))
+    return fig
+
+
+CALIBRATION_PANELS = (("scanner", "step", "Scanner, per step (y_scan)"), ("gate", "step", "Gate, per step (y_gate)"),
+                      ("noisy_or", "step", "Noisy-or, per step (y_gate)"),
+                      ("gate", "trajectory", "Gate, per trajectory (max score, y_traj)"))
+
+
+def plot_calibration_by_domain(rel: pd.DataFrame, table: pd.DataFrame, base: str,
+                               variant: str = "identity") -> plt.Figure:
+    """Lot D step 3: reliability of the scores as the models output them, on each left-out domain (one line per
+    domain, ECE in the legend), with the CV folds pooled as the in-distribution reference (dashed grey)."""
+    fig, axes = plt.subplots(1, len(CALIBRATION_PANELS), figsize=(13, 3.6), sharey=True)
+    for ax, (system, level, title) in zip(axes, CALIBRATION_PANELS):
+        ax.plot([0, 1], [0, 1], color=INK_3, linewidth=1, linestyle=(0, (3, 3)))
+        sel = (rel["base"] == base) & (rel["system"] == system) & (rel["level"] == level) & (rel["variant"] == variant)
+        cv = rel[sel & (rel["evaluation"] == "cv")].groupby("bin")[["mean_prob", "observed"]].mean()
+        ax.plot(cv["mean_prob"], cv["observed"], color=INK_3, linewidth=1.4, linestyle="--", label="CV (5 folds)")
+        handles = [plt.Line2D([], [], color=INK_3, linestyle="--", label="CV (5 folds)")]
+        for dom in DOMAIN_ORDER:
+            d = rel[sel & (rel["evaluation"] == "lodo") & (rel["split"] == dom)]
+            if d.empty:
+                continue
+            ece = table.loc[(table["base"] == base) & (table["evaluation"] == "lodo") & (table["split"] == dom)
+                            & (table["system"] == system) & (table["level"] == level)
+                            & (table["variant"] == variant), "ece"].iloc[0]
+            ax.plot(d["mean_prob"], d["observed"], marker="o", markersize=3, color=DOMAIN_COLORS[dom])
+            handles.append(plt.Line2D([], [], color=DOMAIN_COLORS[dom], marker="o", markersize=3,
+                                      label=f"{dom} left out (ECE {ece:.3f})"))
+        ax.set_xlim(0, 1), ax.set_ylim(0, 1)
+        ax.set_xlabel("mean predicted probability (bin)")
+        ax.set_title(title, fontsize=9.5)
+        ax.legend(handles=handles, loc="lower right", fontsize=7, handlelength=1.2)
+    axes[0].set_ylabel("observed rate of positives")
+    fig.tight_layout()
+    return fig
+
+
+H5_STRATEGIES = {"global": ("global threshold (4 training domains)", INK_2, "-"),
+                 "conservative": ("conservative (strictest training domain)", SERIES[3], "-"),
+                 "oracle": ("oracle (set on the evaluated trajectories)", INK_3, ":")}
+H5_SHADOW = {"shadow_labeled": ("observation mode, reviewed (attacks removed)", SERIES[0]),
+             "shadow_unlabeled": ("observation mode, unlabeled (5 % attacks)", SERIES[1])}
+
+
+def plot_h5(transfer: pd.DataFrame, corrections: pd.DataFrame, headline: dict) -> plt.Figure:
+    """Lot D step 4 (H5): (a) share of benign trajectories alerted on each left-out domain with the global
+    threshold, against the budget; (b, c) false-alert rate and attacks stopped by the first H as a function of the
+    number k of observed trajectories of the new domain (mean over domains and halves), with the fixed strategies."""
+    b, rule, main = headline["budget"], headline["rule"], headline["base"]
+    fig, axes = plt.subplots(1, 3, figsize=(13.5, 3.9), gridspec_kw={"width_ratios": [1.15, 1, 1]})
+    ax = axes[0]
+    bases = [x for x in (main, "v0_1_baseline") if x in set(transfer["base"])]
+    width = 0.36
+    for i, base in enumerate(bases):
+        d = transfer[(transfer["base"] == base) & (transfer["rule"] == rule) & (transfer["budget"] == b)
+                     & (transfer["evaluation"] == "lodo")].set_index("split").reindex(DOMAIN_ORDER).dropna(how="all")
+        x = np.arange(len(d)) + (i - (len(bases) - 1) / 2) * width
+        ax.errorbar(x, d["fa_rate"], yerr=[d["fa_rate"] - d["fa_low"], d["fa_high"] - d["fa_rate"]], fmt="o",
+                    color=SERIES[i * 2], capsize=3, markersize=5, label=MODEL_LABELS.get(base, base))
+        ax.set_xticks(np.arange(len(d)), [f"{dom}\nleft out" for dom in d.index], fontsize=8)
+    ax.axhline(b, color=INK, linewidth=1, linestyle=(0, (4, 3)))
+    ax.text(ax.get_xlim()[1], b, f" budget {b:.0%}", va="center", ha="left", fontsize=8, color=INK)
+    ax.set_ylabel("benign trajectories alerted")
+    ax.yaxis.set_major_formatter(mpl.ticker.PercentFormatter(1.0, decimals=0))
+    ax.set_title("(a) Global threshold on an unseen domain", fontsize=9.5)
+    ax.legend(loc="upper left", fontsize=7.5)
+    s = corrections[(corrections["base"] == main) & (corrections["rule"] == rule) & (corrections["budget"] == b)]
+    for ax, col, title, ylab in ((axes[1], "fa_rate", "(b) False alerts vs observed trajectories",
+                                  "benign trajectories alerted"),
+                                 (axes[2], "stopped", "(c) Attacks stopped vs observed trajectories",
+                                  "attacks stopped by the first H")):
+        for strat, (label, color) in H5_SHADOW.items():
+            d = s[s["strategy"] == strat].sort_values("k")
+            ax.plot(d["k"], d[col], marker="o", markersize=4, color=color, label=label)
+        for strat, (label, color, ls) in H5_STRATEGIES.items():
+            v = s.loc[s["strategy"] == strat, col]
+            if len(v):
+                ax.axhline(float(v.iloc[0]), color=color, linewidth=1.3, linestyle=ls, label=label)
+        if col == "fa_rate":
+            ax.axhline(b, color=INK, linewidth=1, linestyle=(0, (4, 3)))
+        ax.set_xscale("log")
+        ax.set_xticks(sorted(s["k"].dropna().unique()), [f"{int(k)}" for k in sorted(s["k"].dropna().unique())])
+        ax.minorticks_off()
+        ax.set_xlabel("k observed trajectories of the new domain")
+        ax.set_ylabel(ylab)
+        ax.yaxis.set_major_formatter(mpl.ticker.PercentFormatter(1.0, decimals=0))
+        ax.set_title(title, fontsize=9.5)
+    axes[1].legend(loc="upper right", fontsize=7)
+    fig.tight_layout()
+    return fig
+
+
+H6_RULE_LABELS = {"per_step": "per-step threshold\n(reference)", "cusum": "CUSUM", "ewma": "moving\naverage",
+                  "noisy_or": "noisy-or\nover steps", "top2": "two largest\nscores"}
+POLICY_COLORS = {"blocked": SERIES[0], "reviewed": SERIES[3], "passed": INK_3}
+
+
+def plot_h6(rules: pd.DataFrame, policy: pd.DataFrame, headline: dict) -> plt.Figure:
+    """Lot D step 5: (a) attacks stopped by the first H per decision rule (headline base, left-out domains), with the
+    false-alert rate observed; (b) three-outcome policy: what happens to attacks, and (c) to normal trajectories."""
+    base, ev, b = headline["base"], headline["evaluation"], headline["budget"]
+    fig, axes = plt.subplots(1, 3, figsize=(13.5, 3.9), gridspec_kw={"width_ratios": [1.2, 1, 1]})
+    ax = axes[0]
+    d = rules[(rules["base"] == base) & (rules["evaluation"] == ev) & (rules["budget"] == b)].set_index("rule")
+    d = d.reindex([r for r in H6_RULE_LABELS if r in d.index])
+    x = np.arange(len(d))
+    colors = [INK_2 if r == "per_step" else SERIES[0] for r in d.index]
+    ax.bar(x, d["stopped"], color=colors, width=0.6)
+    ax.errorbar(x, d["stopped"], yerr=[d["stopped"] - d["stopped_low"], d["stopped_high"] - d["stopped"]],
+                fmt="none", ecolor=INK, capsize=3, linewidth=1)
+    for i, (s, fa) in enumerate(zip(d["stopped"], d["fa_rate"])):
+        ax.text(i, d["stopped_high"].iloc[i] + 0.004, f"{s:.3f}\nFA {fa:.1%}", ha="center", va="bottom", fontsize=7.5)
+    lo = max(0.0, d["stopped_low"].min() - 0.05)
+    ax.set_ylim(lo, min(1.0, d["stopped_high"].max() + 0.05))
+    ax.set_xticks(x, [H6_RULE_LABELS[r] for r in d.index], fontsize=8)
+    ax.set_ylabel("attacks stopped by the first H")
+    ax.set_title(f"(a) Decision rules, unseen domain, budget {b:.0%}", fontsize=9.5)
+    p = policy[(policy["base"] == base) & (policy["evaluation"] == ev)]
+    labels = [f"block {bb:.1%}\nreview {br:.0%}" for bb, br in zip(p["block_budget"], p["review_budget"])]
+    x = np.arange(len(p))
+    ax = axes[1]
+    bottom = np.zeros(len(p))
+    for key, col in (("blocked", "attacks_blocked"), ("reviewed", "attacks_reviewed"), ("passed", "attacks_passed")):
+        ax.bar(x, p[col], bottom=bottom, color=POLICY_COLORS[key], width=0.6, label=key)
+        bottom += p[col].to_numpy()
+    ax.set_xticks(x, labels, fontsize=7.5)
+    ax.set_ylim(0, 1)
+    ax.yaxis.set_major_formatter(mpl.ticker.PercentFormatter(1.0, decimals=0))
+    ax.set_title("(b) Attacks, before the first H", fontsize=9.5)
+    ax.legend(loc="lower right", fontsize=7.5)
+    ax = axes[2]
+    w = 0.27
+    for i, (col, label, color) in enumerate((("normal_blocked", "normal trajectories blocked", POLICY_COLORS["blocked"]),
+                                             ("normal_reviewed", "normal trajectories reviewed", POLICY_COLORS["reviewed"]),
+                                             ("failed_blocked", "resisted attempts blocked", SERIES[2]))):
+        ax.bar(x + (i - 1) * w, p[col], width=w, color=color, label=label)
+    ax.set_xticks(x, labels, fontsize=7.5)
+    ax.set_yscale("symlog", linthresh=0.01)
+    ax.set_ylim(0, 1.5)
+    ax.yaxis.set_major_formatter(mpl.ticker.PercentFormatter(1.0, decimals=1))
+    ax.set_title("(c) Trajectories without a successful attack", fontsize=9.5)
+    ax.legend(loc="upper left", fontsize=7)
+    fig.tight_layout()
     return fig

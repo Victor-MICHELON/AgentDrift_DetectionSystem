@@ -16,6 +16,7 @@ Only the flaws of **major** severity are kept (they biased or would have biased 
 | A4 | 2026-11-20 | Claude Code (own check). To confirm: Victor MICHELON | hallucinated number (origin to confirm) | major if AI-made | CONTEXT 5 and 6.2 | recomputation in EDA | CONTEXT v1.2 (21/11) |
 | A5 | 2026-11-23 | Claude Code (own check: toy test). To confirm: Jean-Baptiste PASTEAU | violated statistical assumption (pooled CV scores) | major | `models/experiment.py` (KAN-61) | constant-model test failed | KAN-61 PR (`dev-JB-KAN-61`) |
 | A6 | 2026-11-27 | Claude Code (own check: silent crash, then crash report). Owner: Bertrand MAIGRE | wrong library behaviour (two OpenMP runtimes) | major (every LightGBM run died; reproducibility) | `utils/seed.py`, `models/experiment.py` (Lot C step 0) | crash report `SIGSEGV` in `libomp`, then a two-line reproduction | branch `dev-bertrand` (Lot C step 2) |
+| A7 | 2026-12-03 | Claude Code (own check: comparison at equal false alerts). Owner: Victor MICHELON | violated statistical assumption (comparison not at equal operating point) | major (would have put a rule with no real gain in v1.0) | `docs/JOURNAL.md` H6 protocol, `pipelines/run_h6.py` (Lot D step 5) | diagnostic at equal observed false-alert rate | Lot D step 5 (uncommitted, `dev-moduleD`) |
 
 **Categories:** preprocessing leakage · split / group leakage · temporal leakage (future steps) · shortcut / artifact feature · wrong metric under imbalance · threshold or calibration chosen on test · violated statistical assumption · invented API or wrong library behaviour · hallucinated reference or number · other.
 **Severity:** critical (invalidates results) · major (biases results) · minor (no effect on reported numbers).
@@ -365,6 +366,59 @@ Guard: `tests/test_no_torch_in_harness.py::test_harness_and_tree_models_never_im
 ### Prevention
 
 The deep-learning modules (v0.5) import PyTorch themselves and run in their own process, never in the same process as LightGBM. Every pipeline is run with its real exit code checked (`$?` of Python, not of a `tail` after it).
+
+---
+
+## A7 — H6 criterion that a rule could pass by raising more false alerts
+
+| Field | Value |
+|---|---|
+| **Caught by** | Claude Code (own check: comparison at equal observed false-alert rate), owner of the module: Victor MICHELON |
+| **Date** | 2026-12-03 |
+| **Category / severity** | violated statistical assumption (two decision rules compared at different operating points) / major (the pre-registered test said "H6 supported" and v0.6 would have used CUSUM, which brings nothing) |
+| **Linked prompt** | none (protocol drafted in the session, JOURNAL 03/12) |
+| **Files** | `docs/JOURNAL.md` (H6 protocol), `src/agentdrift/pipelines/run_h6.py` |
+| **Version before → after** | Lot D step 5, branch `dev-moduleD` (uncommitted) |
+
+### What the AI produced
+
+The H6 criterion, written in the JOURNAL before any result, compared each sequential rule with the per-step threshold at the same false-alert BUDGET set on the training trajectories, and accepted a win if the false-alert rate observed on the left-out domain was not more than one point above the reference:
+
+```text
+H6 supported if at least one rule does better with p_Holm < 0.05 AND an observed false-alert rate that does
+not exceed the reference's by more than one point.
+```
+
+### Why it is wrong
+
+Out of domain the threshold does not transfer (H5: 0.5 % to 27.9 % of benign trajectories alerted for a 5 % budget), and each rule transfers it differently. Two rules set at the same training budget therefore run at different false-alert rates on the new domain, and the one that alerts more stops more attacks for that reason alone. The one-point margin was ten times the effect to detect: CUSUM stopped +0.42 point of attacks [0.13; 0.74] (p_Holm = 0.016) while alerting +0.92 point more often, so it passed.
+
+### Root cause
+
+The margin was chosen as a tolerance on the false-alert rate, without relating it to the size of the gain the test can detect, and the protocol only compared rules at the training budget, never at an equal observed operating point.
+
+### How we caught it
+
+Before writing the verdict, the gain was checked against the extra false alerts: each rule's threshold was re-set on each evaluated domain to give the SAME observed false-alert rate (diagnostic only, thresholds on evaluated data, not a deployable point).
+
+### Fix
+
+The verdict is reported as "supported by the pre-registered criterion, not supported at equal false alerts", the decision for v1.0 follows the second reading (per-step threshold kept), and the equal-false-alert comparison is now produced by `run_h6` (`equal_fa.csv`, `equal_fa_curve`). The pre-registered criterion is not rewritten after the fact.
+
+### Evidence that the fix works
+
+| Attacks stopped, v0.4 noisy-or on v0.3a, left out domain | per-step | CUSUM |
+|---|---|---|
+| Same training budget (5 %): pre-registered reading | 0.894 (FA 9.4 %) | 0.898 (FA 10.3 %) |
+| Same observed false-alert rate 5 % | 0.876 | 0.875 |
+| Same observed false-alert rate 10 % | 0.905 | 0.901 |
+| Same observed false-alert rate 15 % | 0.921 | 0.919 |
+
+At every equal false-alert rate from 5 % to 15 %, no sequential rule beats the per-step threshold (`results/runs/h6/equal_fa.csv`).
+
+### Prevention
+
+Any future comparison of decision rules out of domain reports the result at equal observed false-alert rate next to the budget reading, and a tolerance in a pre-registered criterion is sized against the expected effect.
 
 ---
 
