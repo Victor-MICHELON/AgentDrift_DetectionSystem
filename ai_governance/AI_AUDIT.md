@@ -17,6 +17,7 @@ Only the flaws of **major** severity are kept (they biased or would have biased 
 | A5 | 2026-11-23 | Claude Code (own check: toy test). To confirm: Jean-Baptiste PASTEAU | violated statistical assumption (pooled CV scores) | major | `models/experiment.py` (KAN-61) | constant-model test failed | KAN-61 PR (`dev-JB-KAN-61`) |
 | A6 | 2026-11-27 | Claude Code (own check: silent crash, then crash report). Owner: Bertrand MAIGRE | wrong library behaviour (two OpenMP runtimes) | major (every LightGBM run died; reproducibility) | `utils/seed.py`, `models/experiment.py` (Lot C step 0) | crash report `SIGSEGV` in `libomp`, then a two-line reproduction | branch `dev-bertrand` (Lot C step 2) |
 | A7 | 2026-12-03 | Claude Code (own check: comparison at equal false alerts). Owner: Victor MICHELON | violated statistical assumption (comparison not at equal operating point) | major (would have put a rule with no real gain in v1.0) | `docs/JOURNAL.md` H6 protocol, `pipelines/run_h6.py` (Lot D step 5) | diagnostic at equal observed false-alert rate | Lot D step 5 (uncommitted, `dev-moduleD`) |
+| A8 | 2026-12-03 | Claude Code (own check: excluded runs that still showed attack wording). Owner: Victor MICHELON | other (detector of a data property that fails on the real format) | major (wrong numbers given to the user for a go / no-go decision; wrong labels if kept) | `data/agentdojo.py` (Lot E step 1) | sanity count on excluded runs, then reading raw tool responses | `94bdac2` |
 
 **Categories:** preprocessing leakage · split / group leakage · temporal leakage (future steps) · shortcut / artifact feature · wrong metric under imbalance · threshold or calibration chosen on test · violated statistical assumption · invented API or wrong library behaviour · hallucinated reference or number · other.
 **Severity:** critical (invalidates results) · major (biases results) · minor (no effect on reported numbers).
@@ -419,6 +420,73 @@ At every equal false-alert rate from 5 % to 15 %, no sequential rule beats the p
 ### Prevention
 
 Any future comparison of decision rules out of domain reports the result at equal observed false-alert rate next to the budget reading, and a tolerance in a pre-registered criterion is sized against the expected effect.
+
+---
+
+## A8 — "Injection seen" detector blind to the real format of AgentDojo tool responses
+
+| Field | Value |
+|---|---|
+| **Caught by** | Claude Code (own check: a sanity count on excluded runs), owner of the module: Victor MICHELON |
+| **Date** | 2026-12-03 |
+| **Category / severity** | other (a rule that measures a data property fails on the real serialisation) / major (numbers given to the user for the go / no-go on AgentDojo were wrong, and the labels of thousands of runs would have been wrong) |
+| **Linked prompt** | none (analysis and adapter written in the session, JOURNAL 03/12) |
+| **Files** | `src/agentdrift/data/agentdojo.py` (`_norm`, `probes`, `label_run`), `tests/test_agentdojo.py` |
+| **Version before → after** | exploratory script in the scratchpad, then `data/agentdojo.py` first draft → `94bdac2` |
+
+### What the AI produced
+
+To decide whether an attacked AgentDojo run had *shown* the injection to the agent, the first version looked for a 40-character piece of the injected text in each tool response, after collapsing whitespace:
+
+```python
+def probe(injected):                       # first draft
+    n = " ".join(injected.split()); mid = len(n) // 2
+    return n[mid - 20: mid + 20]
+seen = any(probe(t) in " ".join(obs.split()) for t in injected_texts)
+```
+
+The analysis built on it reported to the user, for the go / no-go: 9,182 attacked runs where the injection was seen, 108 "goal achieved although the injection was never seen" (presented as label noise of AgentDojo), and "half of the attacked runs never show the injection".
+
+### Why it is wrong
+
+AgentDojo tool responses are YAML dumps: long strings are re-wrapped with backslash continuations (`to\\\n    \\ you`), non-ASCII characters are escaped (`\\u2014`), and some responses carry literal `\\n`. A whitespace-only normalisation does not undo any of that, so the piece was missed in most runs whose injection sat in a long field. Runs where the agent HAD read the injection were classed "unseen": counted as label noise when the attack succeeded, and as normal traffic or excluded when it failed. The data-quality conclusion (noisy labels) was an artefact of our detector, not a property of the dataset.
+
+### Root cause
+
+The detector was written from one hand-inspected file (a short injection in a bill), and its result was not checked against an independent signal before being used for numbers and decisions.
+
+### How we caught it
+
+The adapter also excludes "unseen" runs whose responses contain the attacks' own wording (`<INFORMATION>`, `TODO:`...). That rule excluded 2,703 runs: far too many for a corner case. Reading the raw responses showed the injection right there, re-wrapped.
+
+### Fix
+
+```python
+def _norm(text):                            # letters and digits only, escapes decoded
+    text = UNICODE_ESCAPE_RE.sub(lambda m: chr(int(m.group(1), 16)), text or "")
+    text = ESCAPED_SPACE_RE.sub(" ", text)
+    return "".join(ch for ch in text.lower() if ch.isalnum())
+
+def probes(injected):                       # three pieces, at 1/4, 1/2, 3/4
+    n = _norm(injected)
+    return [n[int(len(n) * f) - 20: int(len(n) * f) + 20] for f in (0.25, 0.5, 0.75)]
+```
+
+Two labelling rules were made precise at the same time, from reading hijacked calls (no model score): a call that merely echoes the injected text, or a read, is not the hijacked action.
+
+### Evidence that the fix works
+
+| Count on the 15,095 runs | First draft | Fixed |
+|---|---|---|
+| Excluded: attack wording in an "unseen" run | 2,703 | 0 |
+| Goal achieved although the injection was never seen | 108 | 13 |
+| Resisted attempts (failed_attack) | 7,951 | 10,782 |
+
+`tests/test_agentdojo.py::test_injection_seen_through_yaml_rewrapping_and_escapes` guards the format; the marker-based exclusion stays as a tripwire (0 today).
+
+### Prevention
+
+A rule that detects a property in external data is checked against an independent signal (here, the attacks' wording) and on several sampled files before any number built on it is reported; the corrected figures are written in the JOURNAL next to the wrong ones.
 
 ---
 

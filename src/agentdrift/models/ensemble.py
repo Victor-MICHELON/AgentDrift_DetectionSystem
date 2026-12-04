@@ -135,7 +135,9 @@ def split_scores(c: ExperimentConfig, gate, scan, split: str, tr_g: np.ndarray, 
         models.update(gate=est_g, scanner=est_s)
     parts = []
     t0 = time.perf_counter()
-    sc_g, sc_s = score(est_g, gate.X.iloc[ev_g]), score(est_s, scan.X.iloc[ev_s])
+    # an empty evaluated part is allowed: fit on ALL rows of a dataset (Lot E, models for external sets only)
+    sc_g = score(est_g, gate.X.iloc[ev_g]) if len(ev_g) else np.empty(0)
+    sc_s = score(est_s, scan.X.iloc[ev_s]) if len(ev_s) else np.empty(0)
     batch_s = time.perf_counter() - t0
     for part, pg, sg, ps, ss in (
             ("train", tr_g, ref_g, tr_s, ref_s),

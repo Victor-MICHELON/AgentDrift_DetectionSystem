@@ -1,0 +1,47 @@
+INFO agentdrift.models.boosting: v0.3a gate: inner PR-AUC 0.9898, 421 trees (92s)
+INFO agentdrift.models.boosting: v0.3a scanner: inner PR-AUC 0.9891, 395 trees (72s)
+INFO agentdrift.models.boosting: v0.3a gate: inner PR-AUC 0.9865, 425 trees (85s)
+INFO agentdrift.models.boosting: v0.3a scanner: inner PR-AUC 0.9891, 395 trees (71s)
+INFO agentdrift.models.boosting: v0.3a gate: inner PR-AUC 0.9881, 453 trees (88s)
+INFO agentdrift.models.boosting: v0.3a scanner: inner PR-AUC 0.9891, 395 trees (71s)
+INFO agentdrift.models.boosting: v0.3a gate: inner PR-AUC 0.9848, 438 trees (80s)
+INFO agentdrift.models.boosting: v0.3a scanner: inner PR-AUC 0.9891, 395 trees (72s)
+INFO agentdrift.models.boosting: v0.3a gate: inner PR-AUC 0.9844, 475 trees (78s)
+INFO agentdrift.models.boosting: v0.3a scanner: inner PR-AUC 0.9888, 358 trees (64s)
+                 variant             measure   point     low    high
+0    v0_3a_no_provenance         pr_auc_gate -0.0033 -0.0042 -0.0027
+1    v0_3a_no_provenance      pr_auc_scanner  0.0000  0.0000  0.0000
+2    v0_3a_no_provenance  stopped_budget0.05 -0.0067 -0.0094 -0.0041
+3    v0_3a_no_provenance       fa_budget0.05 -0.0008 -0.0053  0.0042
+4     v0_3a_no_structure         pr_auc_gate -0.0013 -0.0018 -0.0009
+5     v0_3a_no_structure      pr_auc_scanner  0.0000  0.0000  0.0000
+6     v0_3a_no_structure  stopped_budget0.05 -0.0038 -0.0064 -0.0012
+7     v0_3a_no_structure       fa_budget0.05 -0.0006 -0.0032  0.0017
+8   v0_3a_no_prov_struct         pr_auc_gate -0.0045 -0.0056 -0.0036
+9   v0_3a_no_prov_struct      pr_auc_scanner  0.0000  0.0000  0.0000
+10  v0_3a_no_prov_struct  stopped_budget0.05 -0.0069 -0.0101 -0.0038
+11  v0_3a_no_prov_struct       fa_budget0.05 -0.0021 -0.0060  0.0019
+12       v0_3a_text_only         pr_auc_gate -0.0049 -0.0060 -0.0040
+13       v0_3a_text_only      pr_auc_scanner -0.0003 -0.0008  0.0001
+14       v0_3a_text_only  stopped_budget0.05 -0.0063 -0.0098 -0.0027
+15       v0_3a_text_only       fa_budget0.05  0.0006 -0.0055  0.0074
+rule                                               gate  noisy_or  scanner
+variant              dataset         subset                               
+v0_3a_no_prov_struct agentdojo_train all         -0.040    -0.015    0.000
+                     atbench_explore all         -0.031    -0.016    0.000
+                                     multi_turn   0.028    -0.002    0.000
+                                     single_turn -0.049    -0.020    0.000
+v0_3a_no_provenance  agentdojo_train all         -0.019    -0.013    0.000
+                     atbench_explore all         -0.008    -0.009    0.000
+                                     multi_turn  -0.025    -0.006    0.000
+                                     single_turn  0.003    -0.005    0.000
+v0_3a_no_structure   agentdojo_train all         -0.022    -0.005    0.000
+                     atbench_explore all         -0.012    -0.006    0.000
+                                     multi_turn   0.053     0.009    0.000
+                                     single_turn -0.032    -0.011    0.000
+v0_3a_text_only      agentdojo_train all         -0.040    -0.026   -0.027
+                     atbench_explore all         -0.062     0.002    0.024
+                                     multi_turn  -0.044    -0.027   -0.011
+                                     single_turn -0.068    -0.001    0.029
+implicated: {'v0_3a_no_prov_struct': {'implicated': False, 'on': []}, 'v0_3a_no_provenance': {'implicated': False, 'on': []}, 'v0_3a_no_structure': {'implicated': False, 'on': []}, 'v0_3a_text_only': {'implicated': False, 'on': []}}
+written: /Users/victormichelon/Projets Dev/AgentDrift_Detection/results/runs/ablations/metrics.json

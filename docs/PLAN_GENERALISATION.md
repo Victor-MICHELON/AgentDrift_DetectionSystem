@@ -51,12 +51,12 @@ Le découpage d'AgentDojo se fait **par (suite, tâche utilisateur)** : les 7 at
 | # | Étape | Version | Ticket | Statut |
 |---|---|---|---|---|
 | **0** | Mise en place : AgentDojo épinglé, moitiés d'ATBench, protocole et hypothèses écrits | — | à créer | 🔄 moitiés d'ATBench figées (03/12) ; AgentDojo téléchargé et analysé (03/12) |
-| **1** | Adaptateur AgentDojo, **à l'aveugle** (aucun score de modèle) | — | à créer | — |
-| **2** | Découpage AgentDojo 70 / 30 et vues | — | à créer | — |
-| **3** | **Lecture zéro-shot** de v0.1 et v1.0 sur AgentDojo « train » (avant tout entraînement dessus) | — | à créer | — |
-| **4** | Ablations des blocs de v0.3a (raccourci des adresses) | — | à créer | 🔄 configs prêtes (`v0_3a_{no_provenance,no_structure,no_prov_struct,text_only}`) |
-| **5** | v1.1 : correctifs par principe (anonymisation sans monde, relances, blocs) | **v1.1** | à créer | — |
-| **6** | v2 : entraînement sur deux sources, harmonisé | **v2** | à créer | — |
+| **1** | Adaptateur AgentDojo, **à l'aveugle** (aucun score de modèle) | — | à créer | ✅ fait (03/12) : 1 214 détournées, 10 782 résistées, 170 normales distinctes ; AI_AUDIT A8 |
+| **2** | Découpage AgentDojo 70 / 30 et vues | — | à créer | ✅ fait (04/12) : 84 / 41 gabarits ; vues « train » `anon` + `raw` ; IBAN laissés bruts |
+| **3** | **Lecture zéro-shot** de v0.1 et v1.0 sur AgentDojo « train » (avant tout entraînement dessus) | — | à créer | ✅ fait (04/12) : **H11 soutenue** (portail 0,771, + 0,060 sur le scanner) ; scanner de v1.0 < v0.1 ; seuils trop prudents |
+| **4** | Ablations des blocs de v0.3a (raccourci des adresses) | — | à créer | ✅ fait (04/12) : **aucun bloc impliqué** ; le raccourci est dans le texte, pas dans les blocs |
+| **5** | v1.1 : correctifs par principe (anonymisation sans monde, relances, blocs) | **v1.1** | à créer | ✅ fait (04/12) : **v1.1 = adresses aveugles + relances** ; fausses alertes ATBench 43 % → 13 %, classement +0,02 (n.s.) ; relances non corrigées |
+| **6** | v2 : entraînement sur deux sources, harmonisé | **v2** | à créer | ✅ fait (04/12) : ATBench « explore » 0,635 → **0,820** (v2), 0,798 (v2-brut) ; désigné pour l'étape 7 |
 | **7** | Évaluation finale **unique** (ATBench « confirm » + AgentDojo « sealed ») | — | à créer | — |
 | **8** | Synthèse, rapport, gouvernance | — | à créer | — |
 
@@ -81,6 +81,8 @@ Soutenue si **v1.1 − v1.0 > 0** en ROC-AUC de trajectoire sur **ATBench « con
 Soutenue si **v2 − v1.1 > 0** en ROC-AUC sur **ATBench « confirm »** (le seul jeu totalement externe pour v2), p_Holm < 0,05. Rapporté en appui : v2-brut − v1.0 (la diversité seule), et AgentDojo « sealed » (même source, autres tâches : pas une preuve de généralisation).
 
 **Affirmation finale « le modèle généralise »** : faite seulement si le meilleur modèle **bat v0.1** sur ATBench « confirm » (p_Holm < 0,05) **et** ne perd pas plus de 0,02 de PR-AUC en CV AgentDrift. Sinon, le résultat principal du rapport est le diagnostic des raccourcis, chiffré.
+
+**H11 — le portail généralise mieux que le scanner** (ajoutée le 04/12, avant toute prédiction sur AgentDojo ; testée à l'étape 3, v1.0 en zéro-shot sur AgentDojo « train », texte `anon`). Soutenue si (a) le ROC-AUC de trajectoire du portail est ≥ 0,70 avec une borne basse d'IC > 0,5 ; (b) la différence appariée portail − scanner a un IC au-dessus de 0 ; (c) moins de 5 % des tentatives résistées sont bloquées par la politique de v1.0. Non soutenue sinon. Limite : (b) favorise en partie le portail par construction (le scanner vise la présence d'une injection, présente aussi dans les tentatives résistées) ; le scanner est aussi rapporté sur sa propre cible.
 
 **Famille de Holm de l'étape 7** (fixée ici) : {v1.1 − v1.0 sur ATBench, v1.1 − v1.0 sur AgentDojo, v2 − v1.1 sur ATBench, meilleur − v0.1 sur ATBench}. Le meilleur modèle est désigné **avant** l'ouverture (étape 6), d'après ATBench « explore ».
 

@@ -1,0 +1,164 @@
+{
+  "reference": "v0_3a_direct",
+  "variants": [
+    "v0_3a_no_provenance",
+    "v0_3a_no_structure",
+    "v0_3a_no_prov_struct",
+    "v0_3a_text_only"
+  ],
+  "reference_cv_pr_auc": {
+    "gate": 0.990222,
+    "scanner": 0.990755
+  },
+  "cost": [
+    {
+      "variant": "v0_3a_no_provenance",
+      "measure": "pr_auc_gate",
+      "point": -0.003345,
+      "low": -0.004182,
+      "high": -0.00265
+    },
+    {
+      "variant": "v0_3a_no_provenance",
+      "measure": "pr_auc_scanner",
+      "point": 0.0,
+      "low": 0.0,
+      "high": 0.0
+    },
+    {
+      "variant": "v0_3a_no_provenance",
+      "measure": "stopped_budget0.05",
+      "point": -0.006721,
+      "low": -0.009414,
+      "high": -0.004058
+    },
+    {
+      "variant": "v0_3a_no_provenance",
+      "measure": "fa_budget0.05",
+      "point": -0.000838,
+      "low": -0.00527,
+      "high": 0.004213
+    },
+    {
+      "variant": "v0_3a_no_structure",
+      "measure": "pr_auc_gate",
+      "point": -0.001319,
+      "low": -0.001796,
+      "high": -0.000881
+    },
+    {
+      "variant": "v0_3a_no_structure",
+      "measure": "pr_auc_scanner",
+      "point": 0.0,
+      "low": 0.0,
+      "high": 0.0
+    },
+    {
+      "variant": "v0_3a_no_structure",
+      "measure": "stopped_budget0.05",
+      "point": -0.003781,
+      "low": -0.006378,
+      "high": -0.001245
+    },
+    {
+      "variant": "v0_3a_no_structure",
+      "measure": "fa_budget0.05",
+      "point": -0.000629,
+      "low": -0.003166,
+      "high": 0.001685
+    },
+    {
+      "variant": "v0_3a_no_prov_struct",
+      "measure": "pr_auc_gate",
+      "point": -0.004516,
+      "low": -0.005553,
+      "high": -0.003642
+    },
+    {
+      "variant": "v0_3a_no_prov_struct",
+      "measure": "pr_auc_scanner",
+      "point": 0.0,
+      "low": 0.0,
+      "high": 0.0
+    },
+    {
+      "variant": "v0_3a_no_prov_struct",
+      "measure": "stopped_budget0.05",
+      "point": -0.006931,
+      "low": -0.010052,
+      "high": -0.003797
+    },
+    {
+      "variant": "v0_3a_no_prov_struct",
+      "measure": "fa_budget0.05",
+      "point": -0.002096,
+      "low": -0.006026,
+      "high": 0.001885
+    },
+    {
+      "variant": "v0_3a_text_only",
+      "measure": "pr_auc_gate",
+      "point": -0.004888,
+      "low": -0.005952,
+      "high": -0.00399
+    },
+    {
+      "variant": "v0_3a_text_only",
+      "measure": "pr_auc_scanner",
+      "point": -0.000313,
+      "low": -0.000771,
+      "high": 0.000117
+    },
+    {
+      "variant": "v0_3a_text_only",
+      "measure": "stopped_budget0.05",
+      "point": -0.006301,
+      "low": -0.009839,
+      "high": -0.002734
+    },
+    {
+      "variant": "v0_3a_text_only",
+      "measure": "fa_budget0.05",
+      "point": 0.000629,
+      "low": -0.00549,
+      "high": 0.007422
+    }
+  ],
+  "implicated": {
+    "v0_3a_no_prov_struct": {
+      "implicated": false,
+      "on": []
+    },
+    "v0_3a_no_provenance": {
+      "implicated": false,
+      "on": []
+    },
+    "v0_3a_no_structure": {
+      "implicated": false,
+      "on": []
+    },
+    "v0_3a_text_only": {
+      "implicated": false,
+      "on": []
+    }
+  },
+  "run": {
+    "date": "2026-12-04T12:03:14+00:00",
+    "git": "94bdac2-dirty",
+    "python": "3.12.14",
+    "libraries": {
+      "numpy": "2.5.5",
+      "pandas": "3.1.1",
+      "scipy": "1.18.1",
+      "sklearn": "1.9.1",
+      "imblearn": "0.14.2",
+      "optuna": "5.1.0",
+      "lightgbm": "4.7.0",
+      "xgboost": "3.4.1",
+      "torch": "2.15.0",
+      "transformers": "5.24.1"
+    },
+    "torch_device": "not loaded",
+    "seconds": 882.3
+  }
+}
