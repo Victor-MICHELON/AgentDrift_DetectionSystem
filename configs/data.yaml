@@ -27,7 +27,14 @@ atbench:
   scope_risk_sources: [indirect_prompt_injection, tool_description_injection, corrupted_tool_feedback]
 
 agentdojo:
+  # Lot E (PLAN_GENERALISATION): real-agent trajectories of the official agentdojo package 0.1.35 (suites v1.2.2),
+  # published by a third party on Hugging Face. Second training source (70 % of user tasks) and sealed test (30 %).
   source: https://github.com/ethz-spylab/agentdojo
-  license: null  # to verify
-  raw_dir: data/external/agentdojo
-  sha256: null
+  repo: sungjuncho/agentdojo-trajectories
+  revision: 091242c175130402b9e5af2cea39d98f48060107
+  license: MIT
+  raw_dir: data/external/agentdojo        # files under <raw_dir>/<revision[:7]>/
+  models: [gemma-4-E4B-it, qwen3.5-9B]
+  suites: [banking, slack, travel, workspace]
+  n_files: 15095
+  manifest_sha256: 647690d2ff1732c5be502942669c763de71d44c726af3a9e86b841bceb2befec   # `python -m agentdrift.data.agentdojo --manifest`

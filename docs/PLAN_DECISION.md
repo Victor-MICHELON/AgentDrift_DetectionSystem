@@ -16,8 +16,8 @@
 | **3** | Calibration : qualité en CV et hors domaine, calibration de la combinaison | — | KAN-29 (D.2) | ✅ fait (03/12) : v0.3a calibré hors domaine (ECE 0,008), v0.1 sous-estime ; noisy-or trop confiant (pente 0,48), isotonique |
 | **4** | Transfert de seuil (H5) et correctifs (seuil prudent, mode observation) | — | KAN-32 (D.5) | ✅ fait (03/12) : **H5 soutenue** (0,5 % à 27,9 % pour 5 %) ; mode observation revu, k ≥ 50 |
 | **5** | Politique à trois issues + décision séquentielle (H6) | **v0.6** | KAN-30 (D.3) | ✅ fait (03/12) : H6 soutenue au critère, **non soutenue à fausses alertes égales** (AI_AUDIT A7) ; v0.6 = seuil par étape ; bloquer sur le portail seul |
-| **6** | Modèle final figé, évaluation **unique** sur le test fixe | **v1.0** | KAN-65 (D.7) | 🔄 prêt (03/12) : config, `run_v1`, répétition générale identique ; **test non ouvert**, en attente du gel et du commit |
-| **7** | Test externe ATBench | v1.0 | KAN-33 (D.6) | 🔄 7a fait (03/12) : décisions 5 et 6, vues `anon` + `raw`, catégories d'outils par le nom (46/50 sur échantillon indépendant) ; 7b après v1.0 |
+| **6** | Modèle final figé, évaluation **unique** sur le test fixe | **v1.0** | KAN-65 (D.7) | ✅ fait (03/12) : test ouvert une fois (commit `e8bbe80`) ; v1.0 bat v0.1 sur les 3 comparaisons (Holm p = 0,003), +4,7 pts d'attaques stoppées à fausses alertes égales ; budgets dépassés (blocage à tort 2,5 % pour 1 %) |
+| **7** | Test externe ATBench | v1.0 | KAN-33 (D.6) | ✅ fait (03/12) : **v1.0 ne généralise pas** (ROC-AUC 0,626 contre 0,730 pour v0.1, p_Holm 0,002) ; seuil non transféré (42,8 % d'alertes pour 5 %) ; causes : relances utilisateur et espaces réservés `<EXT_>` ; détecteurs publics non faits |
 | **8** | Synthèse, rapport, gouvernance | — | KAN-66 (D.8), KAN-40, KAN-48 | au fil de l'eau |
 
 **Ordre :** 0 → 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8. Parallélisable :

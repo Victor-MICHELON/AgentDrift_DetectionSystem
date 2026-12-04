@@ -1,0 +1,21 @@
+INFO __main__: fitting v1_0 (v0_3a_direct) on the development templates
+INFO agentdrift.models.boosting: v0.3a gate: inner PR-AUC 0.9898, 421 trees (98s)
+INFO agentdrift.models.boosting: v0.3a scanner: inner PR-AUC 0.9891, 395 trees (72s)
+INFO __main__: fitting v0_1 (v0_1_baseline) on the development templates
+INFO __main__: fitting v0_0_style (v0_0_style) on the development templates
+v1_0        ROC-AUC 0.626 [0.581; 0.671]  PR-AUC 0.368 [0.309; 0.443]
+v0_1        ROC-AUC 0.730 [0.691; 0.768]  PR-AUC 0.444 [0.379; 0.521]
+v0_0_style  ROC-AUC 0.583 [0.539; 0.630]  PR-AUC 0.282 [0.241; 0.335]
+v1_0-v0_1: ROC-AUC diff -0.104 [-0.151; -0.061] p_holm 0.002
+v1_0-v0_0_style: ROC-AUC diff +0.043 [-0.013; +0.096] p_holm 0.122
+H3 reading: {'style_at_chance': False, 'v1_0_at_chance': False, 'v1_0_above_style': False, 'case': 'iii'}
+budget 5%: safe (no risk) alerted 0.428 [0.368; 0.484], harmful detected 0.301, safe with resisted risk alerted 0.012
+budget 1%: safe (no risk) alerted 0.076 [0.048; 0.112], harmful detected 0.156, safe with resisted risk alerted 0.004
+                            fa_safe_benign  detected
+strategy             k                              
+conservative         NaN             0.264     0.208
+global               NaN             0.428     0.301
+observation_reviewed 50.0            0.109     0.150
+                     100.0           0.110     0.157
+oracle               NaN             0.048     0.116
+written: /Users/victormichelon/Projets Dev/AgentDrift_Detection/results/runs/atbench/metrics.json
