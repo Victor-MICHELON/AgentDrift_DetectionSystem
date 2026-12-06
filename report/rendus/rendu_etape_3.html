@@ -15,13 +15,13 @@
 <li>delayed attacks and unreadable injections remained poorly caught on new domains;</li>
 <li>alert thresholds did not transfer from one domain to another.</li>
 </ul>
-<p>Step 3 therefore looks for what works better on unseen domains. The work was organised in successive stages, each tied to a version and a hypothesis:</p>
-<table><thead><tr><th>Stage</th><th>Version</th><th>Question</th><th>Hypothesis</th></tr></thead><tbody>
-<tr><td>Public detectors</td><td>reference</td><td>Do off-the-shelf injection detectors work on agents?</td><td>–</td></tr>
-<tr><td>Boosting</td><td>v0.3</td><td>Do decision trees transfer better than a linear model?</td><td>H4</td></tr>
-<tr><td>Ensemble</td><td>v0.4</td><td>Does combining scanner and gate stop more attacks?</td><td>H2</td></tr>
-<tr><td>Transformer</td><td>v0.5</td><td>Does a fine-tuned language model judge task–action consistency better?</td><td>H8</td></tr>
-<tr><td>Synthesis</td><td>–</td><td>One comparison table, one multiple-testing correction</td><td>–</td></tr>
+<p>Step 3 therefore looks for what works better on unseen domains. Each model was selected because it targets one of these limits, and each is tied to a hypothesis written before its first result:</p>
+<table><thead><tr><th>Stage</th><th>Version</th><th>Question</th><th>Why this model is relevant</th><th>Hyp.</th></tr></thead><tbody>
+<tr><td>Public detectors</td><td>reference</td><td>Do off-the-shelf injection detectors work on agents?</td><td>the state of the art a practitioner would install first</td><td>–</td></tr>
+<tr><td>Boosting</td><td>v0.3</td><td>Do decision trees transfer better than a linear model?</td><td>trees combine words with structural features and capture their interactions, which the baseline cannot; the family the AutoML did not explore</td><td>H4</td></tr>
+<tr><td>Ensemble</td><td>v0.4</td><td>Does combining scanner and gate stop more attacks?</td><td>the two detectors see different moments of an attack (the attempt, then the hijacking)</td><td>H2</td></tr>
+<tr><td>Transformer</td><td>v0.5</td><td>Does a fine-tuned language model judge task–action consistency better?</td><td>reads meaning rather than words, so may catch hijackings when the injection itself is unreadable</td><td>H8</td></tr>
+<tr><td>Synthesis</td><td>–</td><td>One comparison table, one multiple-testing correction</td><td>–</td><td>–</td></tr>
 </tbody></table>
 
 <h2>3. Evaluation plan</h2>
@@ -43,7 +43,7 @@
 <p>These detectors were trained on injections aimed at chatbots. In AgentDrift the injection sits in a tool response and targets an action, and they recognise only part of it: detecting attacks on agents requires data from agents. Prompt Guard (Meta) could not be evaluated because access is subject to approval.</p>
 
 <h2>5. v0.3: boosting (H4)</h2>
-<p>H4 states that gradient-boosted trees transfer better than logistic regression, because they can combine words and structural features. We tested two LightGBM variants: <b>v0.3a</b> on TF-IDF (20,000 terms) plus the word-free features selected in Step 2, with fixed settings and early stopping; <b>v0.3b</b> on the v0.1 score plus the same features.</p>
+<p>H4 states that gradient-boosted trees transfer better than logistic regression, because they can combine words and structural features. We tested two LightGBM variants: <b>v0.3a</b> on TF-IDF (the 20,000 terms most linked to the label, chosen by a chi² test inside each training fold) plus the word-free features selected in Step 2; <b>v0.3b</b> on the v0.1 score plus the same features. LightGBM is a gradient-boosting library designed for large, sparse inputs, which suits tens of thousands of word columns. v0.3a's settings were fixed before any result (learning rate 0.05, 31 leaves, half of the features per tree), with the number of trees set by early stopping on inner folds.</p>
 <table><thead><tr><th>PR-AUC gain over v0.1</th><th class="n">Scanner, new tasks</th><th class="n">Scanner, unseen domain</th><th class="n">Gate, new tasks</th><th class="n">Gate, unseen domain</th></tr></thead><tbody>
 <tr><td><b>v0.3a</b></td><td class="n">+0.021</td><td class="n"><b>+0.036</b></td><td class="n">+0.014</td><td class="n"><b>+0.029</b></td></tr>
 <tr><td>v0.3b</td><td class="n">n.s.</td><td class="n">n.s.</td><td class="n">+0.006</td><td class="n">+0.010</td></tr>
@@ -72,7 +72,7 @@
 </tbody></table>
 <p><b>H8 is supported.</b> At equal input, DeBERTa gains +0.074 on new tasks and +0.146 on an unseen domain, and all five held-out domains improve. The gain comes from fine-tuning: frozen embeddings do worse than plain words. With the last content read added to its input, DeBERTa reaches 0.908, still below v0.1 (0.937) and v0.3a (0.966), because it does not read the history that makes complete attacks obvious. It is also slower (17 ms per decision, 30 min of training per fold). These results are a lower bound: two epochs, one seed, no history.</p>
 
-<h2>8. Overall comparison</h2>
+<h2>8. Comparison with the baseline and analysis</h2>
 <table><thead><tr><th>PR-AUC on an unseen domain</th><th class="n">Scanner</th><th class="n">Gate</th><th class="n">Latency</th></tr></thead><tbody>
 <tr><td>Step position only (shortcut)</td><td class="n">0.31</td><td class="n">0.33</td><td class="n">–</td></tr>
 <tr><td>Best public detector (deepset)</td><td class="n">0.73</td><td class="n">0.34</td><td class="n">–</td></tr>
@@ -81,6 +81,14 @@
 <tr><td><b>v0.3a LightGBM</b></td><td class="n"><b>0.961</b></td><td class="n"><b>0.966</b></td><td class="n">13 ms</td></tr>
 <tr><td>v0.5b DeBERTa (task, action, last content)</td><td class="n">–</td><td class="n">0.908</td><td class="n">17 ms</td></tr>
 </tbody></table>
+<p>Differences with v0.1 are paired (same rows, same resamples) and significant after Holm's correction unless marked n.s. in Sections 5 to 7.</p>
+<p><b>Analysis.</b> Three lessons come out of this comparison:</p>
+<ul>
+<li><b>The gain comes from the model, not the inputs.</b> v0.3a and v0.3b see the same information, yet only v0.3a gains: trees that read words directly build combinations of words, and of words and structure, that a linear model cannot. The gain survives masking, so it does not rest on the generator's injection openers.</li>
+<li><b>Ranking improved more than decision.</b> PR-AUC on unseen domains rose by 0.03 to 0.04, but thresholds still overshoot their false-alarm budget on a new domain. The weakest link is now the threshold, not the model.</li>
+<li><b>Accuracy has a cost.</b> v0.3a is 13 times slower than v0.1 (13 ms per decision), which remains compatible with online use; DeBERTa is slower still for less accuracy, without history.</li>
+</ul>
+<p>Two caveats limit these conclusions: v0.3a was not tuned (fixed settings, for budget reasons), so its gain is probably underestimated and its sensitivity to settings unknown; and v0.2 could not be compared in a paired way, since its out-of-fold predictions were not stored.</p>
 <table><thead><tr><th>Hypothesis</th><th>Verdict</th></tr></thead><tbody>
 <tr><td>H4: boosting transfers better than a linear model</td><td>Supported (+0.03 to +0.04 on an unseen domain)</td></tr>
 <tr><td>H2: scanner and gate are complementary</td><td>Weakly supported (+0.9 pt of attacks stopped on an unseen domain)</td></tr>
