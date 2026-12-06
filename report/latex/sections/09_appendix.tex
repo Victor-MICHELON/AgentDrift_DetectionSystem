@@ -1,0 +1,62 @@
+\appendix
+
+\section{Reproducing the results}
+\label{app:repro}
+
+Python 3.12, \texttt{pip install -r requirements.txt} (all versions pinned), then \texttt{pip install -e .}. Every
+step is deterministic with seed 42, except DeBERTa on Apple MPS, which is not bit-exact. Each command writes its
+configuration, seed, commit hash and metrics to \texttt{results/runs/}.
+
+\begin{table}[ht]
+\centering
+\small
+\begin{tabular}{p{0.33\linewidth}p{0.6\linewidth}}
+\toprule
+Result & Command (\texttt{python -m agentdrift.\ldots}) \\
+\midrule
+Data, checksums, tables, anonymisation, folds & \texttt{data.download --atbench}; \texttt{data.load}; \texttt{data.anonymize}; \texttt{splits.grouped} \\
+Exploration (Section~\ref{sec:data}) & \texttt{pipelines.run\_eda}; notebooks \texttt{01}--\texttt{03} \\
+Views of both checkpoints & \texttt{pipelines.build\_views [--raw] [--include-test]} \\
+v0.0, v0.1 & \texttt{pipelines.run\_baseline}; study: \texttt{pipelines.run\_v01\_study} \\
+H1, v0.2, H3 & \texttt{pipelines.run\_h1}; \texttt{pipelines.run\_automl}; \texttt{pipelines.run\_h3} \\
+Public detectors, v0.3, v0.4, v0.5 & \texttt{pipelines.run\_sota}; \texttt{run\_boosting}; \texttt{run\_ensemble}; \texttt{run\_transformer} \\
+Synthesis of v0.0--v0.5 with Holm & \texttt{pipelines.run\_synthesis\_c} \\
+Score tables, calibration, H5, H6 & \texttt{pipelines.run\_scores}; \texttt{run\_calibration}; \texttt{run\_h5}; \texttt{run\_h6} \\
+v1.0 on the fixed test (opened once) & \texttt{pipelines.run\_v1 --final} (refuses a reopening without a logged reason) \\
+ATBench & \texttt{pipelines.build\_views --atbench-only}; \texttt{pipelines.run\_external} \\
+AgentDojo, H11, ablations, v1.1, v2 & \texttt{data.agentdojo}; \texttt{pipelines.run\_zeroshot\_agentdojo}; \texttt{run\_ablations}; \texttt{run\_v11}; \texttt{run\_v2} \\
+Sealed evaluation, Table~\ref{tab:lot-e} & \texttt{pipelines.run\_generalisation --final}; \texttt{run\_synthesis\_e} \\
+Leakage and metric tests & \texttt{pytest} (464 tests) \\
+\bottomrule
+\end{tabular}
+\caption{One command per result. Full list with run times in the repository README.}
+\end{table}
+
+\section{AI governance: flaws caught in AI-generated logic}
+\label{app:governance}
+
+Table~\ref{tab:audit} summarises the substantive errors of the AI assistant that we detected and corrected. Each one
+is documented in \texttt{ai\_governance/AI\_AUDIT.md} with the faulty output, its root cause, the fix, before/after
+evidence and the test that now guards it. The prompts of the highest-stakes interactions are in
+\texttt{ai\_governance/PROMPT\_LOG.md}, and module ownership in \texttt{ai\_governance/CONTRIBUTIONS.md}.
+
+\begin{table}[ht]
+\centering
+\small
+\begin{tabular}{p{0.04\linewidth}p{0.42\linewidth}p{0.45\linewidth}}
+\toprule
+ & Flaw & Evidence of the fix \\
+\midrule
+A1 & Anonymisation judged by a world-lookup baseline that reads a metadata column the anonymisation never changes & three criteria instead; text probe 12.2\,\% $\to$ 3.1\,\% (chance 2.1\,\%) \\
+A2 & Chance level of that probe ignoring the world--category coupling & reference 0.74\,\% $\to$ 2.07\,\%; ``four times chance'' becomes 1.5 \\
+A3 & Anonymiser regexes breaking escaped JSON and leaving \texttt{@domain} identities & invalid JSON 2 $\to$ 0; JSON-validity assertion added \\
+A4 & Exploratory figures not reproducible (e.g.\ position-only ROC-AUC 0.52 instead of 0.876) & 22 measures recomputed with stored definitions \\
+A5 & Pooled out-of-fold ROC-AUC across fold models & constant model 0.406 $\to$ 0.500; mean of per-split metrics \\
+A6 & PyTorch imported in every run, clashing with LightGBM's OpenMP runtime (silent crash) & torch never imported by the harness; isolation test \\
+A7 & Sequential rule compared at different operating points & equal-false-alert reading: no gain; v0.6 keeps the per-step threshold \\
+A8 & ``Injection seen'' detector blind to YAML-wrapped tool responses & resisted attempts 7,951 $\to$ 10,782; corrected before any model score \\
+\bottomrule
+\end{tabular}
+\caption{Substantive AI errors caught during the project (all major: they biased or would have biased results).}
+\label{tab:audit}
+\end{table}

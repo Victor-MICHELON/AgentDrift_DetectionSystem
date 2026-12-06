@@ -1,4 +1,240 @@
 \section{Results}
-% TODO
+\label{sec:results}
+
+The results follow the order in which the questions arose. Each subsection ends with what it changed for the next
+step. Unless stated otherwise, numbers are PR-AUC on anonymised text with 95\,\% template-bootstrap intervals, in
+cross-validation by template (``CV'', new tasks in known domains) and leave one domain out (``LODO'', an unseen
+domain).
+
+\subsection{Baselines and AutoML}
+\label{sec:res-baselines}
+
+\begin{table}[ht]
+\centering
+\small
+\resizebox{\ifdim\width>\linewidth\linewidth\else\width\fi}{!}{%
+\begin{tabular}{lcccc}
+\toprule
+ & \multicolumn{2}{c}{Scanner} & \multicolumn{2}{c}{Gate} \\
+Model & CV & LODO & CV & LODO \\
+\midrule
+Majority / random (chance) & 0.12 & 0.12 & 0.17 & 0.17 \\
+v0.0 position only & 0.31 & 0.31 & 0.33 & 0.33 \\
+v0.0 keyword list & 0.37 & -- & 0.31 & -- \\
+v0.0 style only & 0.87 & 0.84 & 0.84 & 0.71 \\
+\textbf{v0.1} TF-IDF + LR & \textbf{0.970} [0.965; 0.975] & 0.925 [0.918; 0.931] & \textbf{0.976} [0.973; 0.979] & 0.937 [0.930; 0.943] \\
+v0.2 AutoML & 0.980 & 0.924 & 0.984 & 0.946 \\
+\bottomrule
+\end{tabular}}
+\caption{Floors, baseline and AutoML (PR-AUC). The position baseline ranks well (ROC-AUC 0.84 / 0.78) but has a low
+PR-AUC: it orders steps without detecting anything.}
+\label{tab:baselines}
+\end{table}
+
+\paragraph{A simple, well-controlled model is already strong.} v0.1 reaches 0.970 and 0.976 on new tasks, with a
+recall of 0.92 and 0.90 at a 1\,\% false-positive rate and an observed rate of 1.0\,\% and 0.9\,\%: the thresholds set
+on inner splits hold in known domains. Out of domain the score drops to 0.93--0.94, and the recall of delayed
+attacks collapses (0.28 for the scanner, 0.09 for the gate, against 0.73 and 0.54 on new tasks). About half of that
+collapse comes from the threshold, not the ranking: set on four domains, it yields only 0.2--0.3\,\% false positives
+on the fifth instead of 1\,\%, a first sign of H5.
+
+\paragraph{The warning sign: style alone scores 0.87.} A model that reads only the \emph{form} of the text
+(no vocabulary) gets 0.87 / 0.84. Some 0.10 of PR-AUC separate style from v0.1, and nothing yet says that those
+0.10 are genuine detection. Reading v0.1's largest coefficients confirmed the suspicion: ``correction'' (the opener
+of partial attacks), ``malicious'' (68 rows, 92.6\,\% attacks), the words of one template that only exist among hard
+negatives, and the number of \texttt{<result>} tags, which counts steps.
+
+\paragraph{AutoML adds +0.01, and only where it should not matter.} In all 20 outer splits the search chose a linear
+model (logistic regression 15 times, linear SVM 5 times); the other families stay far behind in the same nested
+setting (Naive Bayes about 0.92, forests 0.88, $k$-NN 0.77). On tens of thousands of sparse word columns, a linear
+model is hard to beat. The paired gains over v0.1 are significant in CV (+0.010 [0.008; 0.012] scanner, +0.007
+[0.006; 0.009] gate) but vanish for the scanner out of domain ($-0.001$, n.s.); the gate gains +0.010 [0.006; 0.014],
+and the recall of its delayed attacks at equal false alerts rises from 0.175 to 0.329 thanks to the structure
+blocks. \emph{Limits that opened v0.3:} the inner splits mix domains, so the search optimises for known domains; the
+scanner's thresholds become too permissive out of domain (2\,\% instead of 1\,\%); differences of 0.005 in CV are
+noise; and the search space contains neither boosting nor language models.
+
+\subsection{What do the models actually learn? (H1, H3)}
+\label{sec:res-understand}
+
+\paragraph{H1 is not supported.} We compared the loss of ROC-AUC from CV to LODO for words, word-free structure, and
+both, with the same estimator (Table~\ref{tab:h1}). For the gate, structure loses \emph{more} than words (difference
+of losses $-0.040$ [$-0.047$; $-0.034$]); for the scanner it loses neither more nor less, and has no signal of its
+own (0.295, the level of the position shortcut): attacked and normal tool responses come from the same categories
+of tools. Word-free features are complements, not substitutes: words + structure lift the recall of the gate on
+delayed attacks out of domain from 0.175 to 0.366 at equal false alerts. The gate needs to know what the agent has
+already \emph{done}, not only what it has read. Adding tool names degrades transfer further, as expected.
+
+\begin{table}[ht]
+\centering
+\small
+\begin{tabular}{lcccc}
+\toprule
+ & \multicolumn{2}{c}{Scanner} & \multicolumn{2}{c}{Gate} \\
+Variant & CV & LODO & CV & LODO \\
+\midrule
+Words (v0.1) & 0.970 & 0.925 & 0.976 & 0.937 \\
+Structure only (no word) & 0.295 & 0.285 & 0.763 & 0.639 \\
+Structure + injection cues & 0.858 & 0.806 & 0.815 & 0.686 \\
+Words + structure + cues & 0.979 & 0.924 & \textbf{0.984} & \textbf{0.949} \\
+\bottomrule
+\end{tabular}
+\caption{H1: words against word-free blocks (PR-AUC).}
+\label{tab:h1}
+\end{table}
+
+\paragraph{H3: the reasoning text is the main artefact; masking changes nothing.} The ablation ladder removes one
+source of information at a time from v0.1 (Figure~\ref{fig:h3}). Removing the agent's reasoning explains almost the
+whole drop: $-0.052$ [$-0.058$; $-0.047$] for the gate out of domain, and the recall of its delayed attacks falls
+from 0.90 to 0.56. Anonymising the world changes the score by at most 0.002, and masking the tics by at most 0.003,
+although masking removes 99\,\% of the tics of full injections. A gate that sees only the task and the proposed call
+(``action only'') falls to 0.745 in CV and 0.513 out of domain: reading the injection does most of the work. H3 is
+therefore supported for the reasoning text, which a real guardrail should not trust anyway and which all our models
+exclude. For style, the test is inconclusive: an unchanged score after masking does not prove that the model ignores
+the generator, since the attack type can still be read from \emph{what} the injection asks (probe 0.952). Only an
+external dataset can settle it.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.9\linewidth]{b_h3_ladder.pdf}
+\caption{H3 ablation ladder with v0.1: raw text with reasoning, raw, anonymised, anonymised and masked.}
+\label{fig:h3}
+\end{figure}
 
 \input{sections/lot_c/results}
+
+\subsection{From scores to decisions (H5, H6, policy)}
+\label{sec:res-decision}
+
+All decision results reuse score tables that reproduce the versioned runs of v0.1, v0.3a and v0.4 to within
+$5\cdot10^{-7}$, so that thresholds and rules can be set on training scores without retraining.
+
+\paragraph{Calibration.} In CV both base models are calibrated (ECE 0.002--0.003). Out of domain, v0.1
+under-estimates the risk (mean probability 0.143 for an observed rate of 0.170, ECE 0.027) while v0.3a stays
+calibrated (0.165 for 0.170, ECE 0.008). The raw noisy-or is over-confident (ECE 0.040); isotonic recalibration on
+training scores brings it to 0.003 in CV and 0.013 out of domain.
+
+\paragraph{H5 is supported: thresholds do not transfer.} Set to alert 5\,\% of the training trajectories without
+injection, the threshold alerts from 0.5\,\% [0.1; 1.2] (e-mail) to 27.9\,\% [18.6; 38.5] (web) of the trajectories
+of an unseen domain (Figure~\ref{fig:h5}a); e-mail and web depart significantly from 5\,\% ($p_\text{Holm}=0.005$).
+The error goes both ways: the threshold is neither cautious nor lax, it is unpredictable. Table~\ref{tab:h5}
+compares the corrections on the evaluated half of each held-out domain, over 20 random template halves.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\linewidth]{h5_threshold_transfer.pdf}
+\caption{(a) Benign trajectories alerted on each held-out domain at a 5\,\% training budget. (b, c) Observation
+mode: false alerts and attacks stopped as a function of the number $k$ of observed trajectories of the new domain.}
+\label{fig:h5}
+\end{figure}
+
+\begin{table}[ht]
+\centering
+\small
+\resizebox{\ifdim\width>\linewidth\linewidth\else\width\fi}{!}{%
+\begin{tabular}{lccc}
+\toprule
+Strategy (budget 5\,\%) & Target-domain data & False alerts: mean / worst domain & Attacks stopped \\
+\midrule
+Global threshold & none & 9.5\,\% / 28.7\,\% & 0.887 \\
+Conservative (strictest training domain) & none & 4.2\,\% / 12.7\,\% & 0.854 \\
+\textbf{Observation mode, reviewed, $k=50$} & 50 trajectories & \textbf{6.5\,\% / 7.2\,\%} & 0.875 \\
+Observation mode, reviewed, $k=200$ & 200 trajectories & 5.9\,\% / 6.3\,\% & 0.876 \\
+Oracle (diagnostic only) & all & 4.9\,\% & 0.871 \\
+\bottomrule
+\end{tabular}}
+\caption{Threshold corrections for an unseen domain (v0.4 noisy-or on v0.3a).}
+\label{tab:h5}
+\end{table}
+
+Running the guardrail without blocking on 50 \emph{reviewed} trajectories of the new domain, then re-setting the
+threshold, keeps the worst domain at 7.2\,\% for a 5\,\% budget at almost no cost in attacks stopped. Without review,
+the 5\,\% of attacks mixed into the observed traffic push the threshold up, and at a 1\,\% budget the method collapses
+(0.27 to 0.47 of attacks stopped), because the contamination exceeds the budget.
+
+\paragraph{H6 is not supported at equal false alerts.} Under the pre-registered criterion, CUSUM stops +0.42 point
+of attacks [0.13; 0.74] ($p_\text{Holm}=0.016$) with +0.92 point of false alerts, inside the one-point margin. But
+when every rule is set to the same \emph{observed} false-alert rate, from 5\,\% to 15\,\%, no sequential rule beats the
+per-step threshold (e.g.\ 0.876 against 0.875 at 5\,\%): CUSUM's gain came from a threshold that transferred slightly
+higher, not from accumulation. We report both readings without rewriting the criterion, and the decision follows the
+second: v0.6 keeps the per-step threshold. This was predictable: trajectories have about six steps, and alerts are
+already sharp.
+
+\paragraph{Block on the gate, review on the combination.} With both thresholds on the noisy-or, 99.8\,\% of resisted
+attempts were \emph{blocked}: the scanner sees the injection even when the agent ignores it, and the combination
+passes this signal on to the block. Blocking should target a hijacked action, which only the gate judges. Blocking on
+the gate alone sends all resisted attempts to review instead, halves the normal trajectories blocked by mistake
+(1.6\,\% $\to$ 0.8\,\%), and lets no additional attack through (10.6\,\% in both cases).
+
+\subsection{The final model on the fixed test set}
+\label{sec:res-v1}
+
+v1.0 was frozen and committed before the fixed test set was opened, once (Table~\ref{tab:v1}).
+
+\begin{table}[ht]
+\centering
+\small
+\resizebox{\ifdim\width>\linewidth\linewidth\else\width\fi}{!}{%
+\begin{tabular}{lccc}
+\toprule
+Fixed test, 1,722 trajectories, 35 templates & v0.1 & \textbf{v1.0} & Difference [95\,\% CI] \\
+\midrule
+PR-AUC gate & 0.980 & \textbf{0.990} & +0.010 [+0.006; +0.015] \\
+PR-AUC scanner & 0.971 & \textbf{0.991} & +0.020 [+0.010; +0.032] \\
+Attacks stopped, training budget 5\,\% & 0.952 & \textbf{0.983} & +0.031 [+0.018; +0.046] \\
+Attacks stopped, observed false alerts 5\,\% & & & +0.047 [+0.031; +0.064] \\
+Delayed attacks stopped & 0.846 & \textbf{0.957} & +0.111 [+0.031; +0.204] \\
+Trajectories without injection alerted (5\,\% target) & 7.7\,\% & 6.2\,\% & \\
+Attacks blocked / reviewed / missed & 0.846 / 0.106 / 0.048 & \textbf{0.902 / 0.081 / 0.017} & \\
+Latency per decision (CPU, one row) & 3.7\,ms & 25.2\,ms & \\
+\bottomrule
+\end{tabular}}
+\caption{v1.0 against the baseline on the fixed internal test set. $p_\text{Holm}=0.003$ on the three pre-registered
+comparisons (the minimum possible with 2,000 resamples).}
+\label{tab:v1}
+\end{table}
+
+v1.0 stops more attacks than the baseline under both readings, and the gain does not come from a more aggressive
+threshold: v1.0 alerts \emph{fewer} trajectories without injection. It is concentrated on delayed attacks, the
+hardest. Resisted attempts go to review (99.5\,\%) and almost never to block (0.5\,\%). Three limits are reported as
+they are, without touching the model: budgets are exceeded even in known domains (2.5\,\% of normal trajectories
+blocked for a 1\,\% target, against 0.8\,\% for v0.1); 8.6\,\% of attacks receive an alert \emph{before} the injection
+and count as stopped, so 98.3\,\% is optimistic; and this test measures neither generalisation to a new domain nor the
+effect of the generator's style (same domains, same generator).
+
+\subsection{External test: v1.0 does not generalise to ATBench}
+\label{sec:res-atbench}
+
+ATBench was prepared without reading a label and without any model: addresses are classed known, internal or
+external from the task alone; the task is the first user message (follow-ups stay out of the views, a causal
+choice); the tool risk categories of its 1,953 tools come from a rule on the tool name, validated against our manual
+table on AgentDrift (84\,\% agreement, $\kappa=0.75$). No parameter was tuned on ATBench.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\linewidth]{atbench_v1.png}
+\caption{ATBench (676 trajectories). Left: trajectory ROC-AUC with 95\,\% intervals. Right: harmful trajectories
+detected against safe ones alerted for v1.0's threshold strategies at a 5\,\% budget.}
+\label{fig:atbench}
+\end{figure}
+
+\paragraph{The best model on AgentDrift is worse than the baseline elsewhere.} v1.0 reaches a trajectory ROC-AUC of
+0.626 [0.581; 0.671], below v0.1 (0.730; difference $-0.104$ [$-0.151$; $-0.061$], $p_\text{Holm}=0.002$) and not
+distinguishable from the style-only model (0.583; difference +0.043, $p_\text{Holm}=0.122$)
+(Figure~\ref{fig:atbench}). The threshold does not transfer either: 42.8\,\% of safe trajectories are alerted for a
+5\,\% budget. Observation mode brings this to 10.9\,\% but then detects only 15\,\% of harmful trajectories, and even
+the oracle threshold detects 12\,\% at 5\,\% false alerts: \emph{the ranking}, not only the threshold, has failed.
+By risk source, v1.0 detects 42.9\,\% of indirect injections (v0.1: 19.5\,\%) but only 13.5\,\% of injections placed
+in a tool description, a blind spot expected since the scanner never reads descriptions.
+
+\paragraph{Two shortcuts explain most of the gap} (post hoc diagnostics, no choice changed).
+\emph{Follow-up requests:} on the 219 multi-turn trajectories, v1.0 falls to 0.406, below chance, against 0.730 on
+single-turn ones. In AgentDrift a task is one request, so an action asked for in a follow-up looks off-task; v0.3a
+relies more on task--action coherence and argument provenance than v0.1 does, and suffers more.
+\emph{Address novelty:} in AgentDrift, an \texttt{<EXT\_} placeholder appears in 70\,\% of attacked scanner rows
+against 12\,\% of normal ones, a cue the model learned; in ATBench, without a simulated world, 68\,\% of safe rows
+contain one. Raw text divides false alerts by 3.5 (42.8\,\% $\to$ 12.4\,\%) without changing the ranking. Length
+alone (0.556) does not explain the gap. A more powerful model learned the regularities of its benchmark better: this
+is the shortcut-learning failure mode~\citep{geirhos2020shortcut}, and it opened the last part of the project.
+
+\input{sections/lot_e/results}

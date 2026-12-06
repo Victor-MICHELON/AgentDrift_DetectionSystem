@@ -1,0 +1,79 @@
+% Lot C (modèles avancés), Bertrand Maigre. Inclus depuis 06_results.tex.
+\subsection{Modèles avancés}
+\label{sec:results-c}
+
+Le tableau~\ref{tab:lot-c} donne la PR-AUC avec des intervalles bootstrap par gabarit à 95\,\%. Les 34 comparaisons
+appariées de cette étape (chaque modèle contre sa référence à entrée égale, dans les deux modes d'évaluation) sont
+corrigées ensemble par la procédure de Holm~\citep{holm1979} ; le test de H2 garde sa propre famille pré-enregistrée de
+trois combinaisons.
+
+\begin{table}[ht]
+\centering
+\small
+\resizebox{\ifdim\width>\linewidth\linewidth\else\width\fi}{!}{%
+\begin{tabular}{llcccc}
+\toprule
+ & & \multicolumn{2}{c}{Scanner} & \multicolumn{2}{c}{Portail} \\
+Modèle & Entrée & CV & Domaine exclu & CV & Domaine exclu \\
+\midrule
+v0.0 position seule & vue complète & 0,306 & 0,312 & 0,334 & 0,329 \\
+ProtectAI v2 (non réentraîné) & vue complète & 0,274 & 0,288 & 0,273 & 0,289 \\
+deepset (non réentraîné) & vue complète & 0,705 & 0,727 & 0,341 & 0,341 \\
+v0.1 mots + RL & vue complète & 0,970 & 0,925 & 0,976 & 0,937 \\
+v0.2 AutoML & vue complète & 0,980 & 0,924 & 0,984 & 0,946 \\
+\textbf{v0.3a LightGBM} & vue complète & \textbf{0,991} & \textbf{0,961} & \textbf{0,990} & \textbf{0,966} \\
+v0.3b LightGBM empilé & vue complète & 0,971 & 0,926 & 0,983 & 0,946 \\
+\midrule
+v0.1 mots + RL & tâche + appel & -- & -- & 0,745 & 0,513 \\
+v0.5a MiniLM figé + RL & tâche + appel & -- & -- & 0,701 & 0,452 \\
+v0.5b DeBERTa-v3-small & tâche + appel & -- & -- & 0,819 & 0,659 \\
+v0.5b DeBERTa-v3-small & + dernier contenu & -- & -- & 0,955 & 0,908 \\
+\bottomrule
+\end{tabular}}
+\caption{PR-AUC des modèles avancés (v0.3--v0.5) et de leurs références (texte anonymisé). RL = régression
+logistique. Les intervalles sont inférieurs à $\pm0{,}02$ pour tout modèle en vue complète ; toutes les valeurs sont
+dans \texttt{results/runs/comparisons/lot\_c\_versions.csv}.}
+\label{tab:lot-c}
+\end{table}
+
+\paragraph{Détecteurs publics.} Sans réentraînement, le meilleur détecteur public (deepset) atteint 0,73 sur le
+scanner, bien en dessous de v0.1 ($-0{,}197$ en domaine exclu). Ils ont été entraînés sur des injections directes
+contre des assistants conversationnels, non sur des injections cachées dans des sorties d'outils qui visent une action.
+
+\paragraph{H4 est soutenue.} v0.3a bat v0.1 dans tous les cadres, et davantage en domaine exclu
+($+0{,}036$ [0,031 ; 0,041] scanner, $+0{,}029$ [0,025 ; 0,033] portail) qu'en CV ($+0{,}021$, $+0{,}014$), tous
+significatifs après Holm. Le gain est le plus grand sur les attaques retardées (rappel du portail à 1\,\% de FPR en
+domaine exclu : 0,10 à 0,46). v0.3b, qui ne fait que repondérer le score v0.1 avec les blocs sans mots, ajoute au plus
+$+0{,}016$ : le gain vient des interactions entre mots qu'un modèle linéaire ne peut pas construire. Le texte masqué
+donne les mêmes scores (0,964 / 0,965).
+
+\paragraph{H2 est faiblement soutenue.} Avec v0.3a comme base et un budget de 5\,\% de fausses alertes par
+trajectoire, le noisy-or stoppe 0,894 des attaques au plus tard à la première action détournée en domaine exclu,
+contre 0,885 pour le meilleur détecteur seul (le scanner) : $+0{,}009$ [0,003 ; 0,015], Holm $p=0{,}018$ ; $+0{,}019$
+en CV. Le max et l'empilement ne passent pas le critère. Les deux points de contrôle sont complémentaires (4,3\,\% des
+attaques stoppées par le scanner seul, 3,6\,\% par le portail seul), et le scanner alerte avant le portail sur 67\,\%
+des attaques retardées. La figure~\ref{fig:v04} montre la part stoppée par type d'attaque.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\linewidth]{c_v04_first_alert.pdf}
+\caption{Part des attaques stoppées au plus tard à la première action détournée, par règle de combinaison, à un
+budget de 5\,\% de fausses alertes par trajectoire (base v0.3a). Texte de la figure en anglais.}
+\label{fig:v04}
+\end{figure}
+
+\paragraph{H8 est soutenue.} À entrée égale (la tâche et l'appel proposé), DeBERTa fine-tuné atteint 0,659 en domaine
+exclu contre 0,513 pour v0.1 : $+0{,}146$ [0,130 ; 0,163], soit le double de l'écart en CV ($+0{,}074$), et chaque
+domaine exclu s'améliore. Les embeddings figés font moins bien que les mots ($-0{,}061$) : le gain vient du
+fine-tuning. Avec le dernier contenu lu, DeBERTa (0,908) reste sous v0.1 et v0.3a sur la vue portail complète
+($-0{,}029$ et $-0{,}057$), qui lisent l'historique de la trajectoire ; le masquage ne change rien (0,905). La latence
+médiane par décision est de 17\,ms sur le GPU de l'Apple M4 et de 20\,ms sur CPU, contre 1\,ms pour v0.1 et 13\,ms
+pour v0.3a (figure~\ref{fig:v05}).
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\linewidth]{c_v05_transformer.pdf}
+\caption{v0.5 : PR-AUC par entrée (haut) et rappel à 1\,\% de FPR par type d'attaque en domaine exclu (bas). Texte de
+la figure en anglais.}
+\label{fig:v05}
+\end{figure}

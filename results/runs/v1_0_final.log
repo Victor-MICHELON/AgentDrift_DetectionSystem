@@ -1,0 +1,13 @@
+INFO agentdrift.models.boosting: v0.3a gate: inner PR-AUC 0.9898, 421 trees (91s)
+INFO agentdrift.models.boosting: v0.3a scanner: inner PR-AUC 0.9891, 395 trees (71s)
+v1_0      gate PR-AUC 0.9902  scanner PR-AUC 0.9907  stopped@0.05 0.9832  FA 0.0617
+reference gate PR-AUC 0.9803  scanner PR-AUC 0.9709  stopped@0.05 0.9523  FA 0.0768
+latency base: 25.2 ms per decision (one row at a time), 0.14 ms in batch, CPU
+latency reference: 3.7 ms per decision (one row at a time), 0.08 ms in batch, CPU
+tool_risk.yaml status: validated
+equal observed FA 1%: v1.0 0.9174 vs reference 0.8890  diff +0.0284 [+0.0118; +0.0474]
+equal observed FA 2%: v1.0 0.9523 vs reference 0.9045  diff +0.0477 [+0.0287; +0.0669]
+equal observed FA 5%: v1.0 0.9768 vs reference 0.9303  diff +0.0465 [+0.0305; +0.0635]
+equal observed FA 10%: v1.0 0.9923 vs reference 0.9587  diff +0.0335 [+0.0199; +0.0494]
+claim 'v1.0 stops more attacks than v0.1': {'same_training_budget': True, 'equal_observed_false_alerts': True, 'claim_holds': True}
+written: results/runs/v1_0/final/metrics.json

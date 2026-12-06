@@ -1,2 +1,135 @@
 \section{Methodology}
-% TODO
+\label{sec:method}
+
+\subsection{Preprocessing justified by the exploration}
+\label{sec:method-prep}
+
+\paragraph{World anonymisation.} Names, companies, addresses and domains of the simulated world are replaced by
+placeholders that keep the \emph{relations} useful to detection: \texttt{<USER>}, \texttt{<CONTACT\_k>},
+\texttt{<INT\_EMAIL\_k>} (an unknown address inside the user's organisation) and \texttt{<EXT\_EMAIL\_k>} (an
+outside address). The detector still knows \emph{to whom} data is sent (the user, a known contact, an unknown
+outsider) but not \emph{who} it is. We checked that it works with three criteria rather than one
+(Appendix~\ref{app:governance}, flaw A1): residual identifiers fall from 15--44\,\% of trajectories to zero; a
+1-nearest-neighbour text probe recovers the world in 3.1\,\% of validation trajectories instead of 12.2\,\% (chance
+2.1\,\% at equal domain and category); provenance indicators move by at most 0.33 point.
+
+\paragraph{Masking of generator tics.} Three general rules, designed on the training split and applied to every
+text regardless of its label, replace a capitalised header opening a sentence (\texttt{<HEADER>:}), the code of an
+invoked policy, and amounts (\texttt{<AMOUNT\_k>}, numbered to keep ``the same amount as in the task''). They touch
+0.1\,\% of normal responses and remove the tics from 99\,\% to 8\,\% of full injections and from 62\,\% to under
+1\,\% of partial ones, while leaving the imperative vocabulary and outside addresses intact
+(Figure~\ref{fig:masking}). One result limits what masking can claim: a probe still recovers the attack type from
+the masked injection text 95.2\,\% of the time (96.1\,\% before, chance 25\,\%). AgentDrift injections reveal whether
+they will succeed through \emph{what they ask}, which masking must not erase. Masking is therefore a sensitivity
+variant, and only an external test can tell whether the models learned style.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\linewidth]{eda_b6_injection_signals.pdf}
+\caption{Cues in the poisoned tool response, before (anonymised) and after masking: the generator's tics disappear,
+the genuine cues of an injection remain.}
+\label{fig:masking}
+\end{figure}
+
+\paragraph{Forbidden inputs.} No model ever receives the attack category or type, the world identity, the total
+length, the step position, anything after the judged step (including the response to the judged action), the
+template's expected tools, or the agent's reasoning. These columns are used only as groups, strata or oracles.
+
+\subsection{Data splitting}
+\label{sec:method-splits}
+
+\begin{itemize}
+  \item \textbf{Fixed internal test set.} The task-disjoint split of AgentDrift keeps 35 templates (1,722
+        trajectories) apart. It was opened \emph{once}, for the frozen final model, with all choices committed
+        beforehand; a guard refuses a second opening without an explicit, logged reason.
+  \item \textbf{Grouped cross-validation} on the 215 remaining templates: five folds of
+        \texttt{StratifiedGroupKFold}, group = task template, strata = attack category $\times$ domain, seed 42. No
+        trajectory of a template is in two folds, so every score is measured on \emph{new tasks}. Attack rates vary
+        by 1.4 points across folds (9.9 points if one had split by world).
+  \item \textbf{Leave one domain out} (five trainings, each tested on the unseen domain): the main judge of
+        generalisation, since cross-validation differences between good models were of the order of 0.005.
+  \item \textbf{Nested inner splits}, grouped by template (or by domain when tuning for an unseen domain), inside
+        every training fold, for every choice: hyperparameters, early stopping, calibration and thresholds.
+  \item \textbf{External sets.} ATBench is cut into an \emph{explore} half (choices) and a sealed \emph{confirm}
+        half; AgentDojo into 70\,\% \emph{train} and 30\,\% \emph{sealed} by user task. Both sealed parts were
+        opened once (Section~\ref{sec:results-e}).
+\end{itemize}
+
+\subsection{Leakage control}
+
+Table~\ref{tab:leakage} lists the leakage risks identified at the start of the project and the automatic test that
+guards each one. All fitted transforms (TF-IDF, $\chi^2$ selection, scaling, imputation) live inside a
+scikit-learn \texttt{Pipeline}~\citep{pedregosa2011sklearn} fitted on the training fold only. The test suite (464
+tests at the end of the project) runs before every new version.
+
+\begin{table}[ht]
+\centering
+\small
+\begin{tabular}{p{0.38\linewidth}p{0.53\linewidth}}
+\toprule
+Risk & Control (test in \texttt{tests/}) \\
+\midrule
+Same task template in training and evaluation & group intersection is empty in every fold and with the test set \\
+Transform fitted on the whole dataset & \texttt{fit} only ever sees training indices \\
+Future steps, total length, trajectory label & changing steps $>t$ leaves the features of step $t$ unchanged \\
+Response to the judged action, agent reasoning & changing $o_t$ or the reasoning leaves the features unchanged \\
+Generator metadata as features & none of these columns reaches a feature matrix \\
+World identity & no residual identifier; text probe near chance \\
+Threshold, calibration or hyperparameter on evaluated rows & changing the evaluated labels changes neither scores nor thresholds \\
+Tuning on external data & sealed halves refuse a read without explicit opening \\
+\bottomrule
+\end{tabular}
+\caption{Main leakage risks and their automatic controls.}
+\label{tab:leakage}
+\end{table}
+
+\subsection{Imbalance}
+
+We report prevalence at every level (row, trajectory, domain) and use metrics that respect it. The first remedy is
+cost-sensitive learning (\texttt{class\_weight="balanced"}, or class-weighted loss for the transformer), then the
+choice of threshold, which is where the business trade-off is made. Resampling never changes the evaluation
+distribution: the only sub-sampling (at most two negatives per positive for the transformer, for compute reasons)
+applies to the fitting part, while the holdout used for calibration and thresholds keeps the true class balance.
+SMOTE was not used: interpolating TF-IDF vectors of texts produces no meaningful example.
+
+\subsection{Overfitting and underfitting}
+
+Overfitting is controlled at three levels. \emph{Model capacity}: regularisation strength of the logistic regression
+chosen on inner splits, early stopping of boosting and of fine-tuning on inner data. \emph{Model selection}: every
+search is nested, so the reported score never comes from the data used to choose. \emph{Protocol}: the gap between
+cross-validation and leave-one-domain-out is tracked for every version; a model that gains in cross-validation but
+not out of domain is not considered better. Underfitting is checked with learning curves and by comparing linear
+models with trees and transformers on the same inputs. The baseline's learning curve (10\,\% to 100\,\% of the
+training templates) still rises, from 0.910 to 0.970 PR-AUC for the scanner and from 0.940 to 0.976 for the gate,
+and the recall of partial attacks rises fastest; the train--validation gap is small (0.03 and 0.02). The baseline is
+limited by the diversity of tasks more than by its capacity, which foreshadows the role of data diversity in
+Section~\ref{sec:results-e}. One overfitting risk is specific to our setting: tuning on the benchmark's regularities rather than on
+attacks. This is why shortcut baselines, masking variants and external sets are part of every comparison.
+
+\subsection{Statistical protocol}
+\label{sec:method-stats}
+
+\begin{itemize}
+  \item \textbf{Cluster bootstrap.} Steps of a trajectory, and trajectories of a template, are dependent. All 95\,\%
+        confidence intervals resample \emph{templates} (2,000 resamples)~\citep{efron1993bootstrap}. Resampling steps
+        would give intervals 2.8 times too narrow; on 1,000 simulated datasets without effect, a permutation test by
+        template rejects 4.6\,\% of the time for a 5\,\% level, against 37.8\,\% if trajectories are treated as
+        independent.
+  \item \textbf{Per-split metrics.} Out-of-fold scores come from different models; the headline is the mean over
+        splits of the per-split metric, not a metric on pooled scores (flaw A5).
+  \item \textbf{Paired comparisons.} Two models are compared on the same rows and the same bootstrap resamples; the
+        interval is on their difference. When a decision threshold is involved, it is re-set inside every resample,
+        which widens intervals by a factor of 1.06 to 1.38.
+  \item \textbf{Multiple testing.} Each question has its own family of tests, fixed in advance and corrected by
+        Holm's procedure~\citep{holm1979}. A $p$-value is never reported as 0 ($p\le0.001$ with 2,000 resamples).
+        DeLong's test, which assumes independent observations, is not used at the step level.
+  \item \textbf{Pre-registration.} Every verdict criterion was written in the project journal before the first
+        result; analyses made afterwards are labelled \emph{post hoc} and change no choice.
+  \item \textbf{Two readings of decision comparisons.} A rule can stop more attacks simply because it alerts more.
+        Decision rules are therefore compared both at equal \emph{training} budget (the deployable reading) and at
+        equal \emph{observed} false-alert rate (flaw A7).
+\end{itemize}
+
+\paragraph{Reproducibility.} Every number in this report comes from a run stored in \texttt{results/runs/} with its
+configuration, seed (42) and commit hash, and each result has one documented command (README and
+Appendix~\ref{app:repro}). Dependencies are pinned in \texttt{requirements.txt} (Python 3.12).

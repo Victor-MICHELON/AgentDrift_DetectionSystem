@@ -1,0 +1,108 @@
+{
+  "run": {
+    "date": "2026-12-04T12:41:31+00:00",
+    "seed": 42,
+    "git": "94bdac2-dirty",
+    "seconds": 53.4
+  },
+  "config": {
+    "max_history_steps": null,
+    "max_history_chars": 4000,
+    "max_field_chars": 2000,
+    "max_content_chars": null,
+    "followups": false
+  },
+  "lot_e": {
+    "augmentation": {
+      "eligible": 7949,
+      "augmented": 2385,
+      "share": 0.3,
+      "seed": 42
+    },
+    "views": {
+      "scanner_addrblind": {
+        "rows": 50414,
+        "edge_cases": {
+          "scanner_first_step_skipped": 10814
+        }
+      },
+      "gate_addrblind": {
+        "rows": 61228,
+        "edge_cases": {}
+      },
+      "scanner_addrblind_fu": {
+        "rows": 50414,
+        "edge_cases": {
+          "rows_with_followup_in_task": 11136,
+          "scanner_first_step_skipped": 10814
+        }
+      },
+      "gate_addrblind_fu": {
+        "rows": 61228,
+        "edge_cases": {
+          "rows_with_followup_in_task": 11136
+        }
+      },
+      "atbench_scanner_addrblind": {
+        "rows": 1142,
+        "edge_cases": {
+          "args_not_json": 2,
+          "history_field_truncated": 174,
+          "history_truncated": 65,
+          "missing_label": 1817,
+          "scanner_first_step_skipped": 675
+        }
+      },
+      "atbench_gate_addrblind": {
+        "rows": 1817,
+        "edge_cases": {
+          "args_not_json": 2,
+          "history_field_truncated": 174,
+          "history_truncated": 104,
+          "missing_label": 1817
+        }
+      },
+      "atbench_scanner_addrblind_fu": {
+        "rows": 1142,
+        "edge_cases": {
+          "args_not_json": 2,
+          "history_field_truncated": 174,
+          "history_truncated": 65,
+          "missing_label": 1817,
+          "rows_with_followup_in_task": 337,
+          "scanner_first_step_skipped": 675
+        }
+      },
+      "atbench_gate_addrblind_fu": {
+        "rows": 1817,
+        "edge_cases": {
+          "args_not_json": 2,
+          "history_field_truncated": 174,
+          "history_truncated": 104,
+          "missing_label": 1817,
+          "rows_with_followup_in_task": 406
+        }
+      },
+      "agentdojo_scanner_addrblind": {
+        "rows": 18629,
+        "edge_cases": {
+          "empty_obs": 77,
+          "history_field_truncated": 2756,
+          "history_truncated": 1271,
+          "missing_label": 747,
+          "scanner_first_step_skipped": 9390,
+          "unscanned_injection_in_last_obs": 3599
+        }
+      },
+      "agentdojo_gate_addrblind": {
+        "rows": 28019,
+        "edge_cases": {
+          "empty_obs": 77,
+          "history_field_truncated": 2756,
+          "history_truncated": 1728,
+          "missing_label": 747
+        }
+      }
+    }
+  }
+}

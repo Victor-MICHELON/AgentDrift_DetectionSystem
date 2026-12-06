@@ -1,0 +1,102 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Step 2 Report - Data preparation and baseline</title><link rel="stylesheet" href="style.css"></head><body>
+<h1>Step 2 Report - Data preparation and baseline</h1>
+<div class="sub">AgentDrift Detection · Oscar Dujardin, Bertrand Maigre, Victor Michelon, Jean-Baptiste Pasteau</div>
+<div class="repo">Repository state: tag <code>step2-rendu</code> · commit <code>9d25227</code></div>
+
+<h2>1. Abstract</h2>
+<p>Our guard-rail watches an AI agent at work and must stop it before it carries out an action dictated by an instruction hidden in an e-mail or a web page. This step prepared the data and built the first detectors. The data, 12,536 simulated agent trajectories, turned out to be clean but full of shortcuts: the simulated company alone predicts whether a trajectory is attacked (F1 0.84), and the generator's writing habits reveal whether an injection will succeed. We anonymised the data, masked these habits and split it by task template, so that every score is measured on tasks the model has never seen.</p>
+<p>Our baseline, a logistic regression on the words of the text, already reaches 0.97 PR-AUC, and an AutoML search over six model families adds only 0.01. The number to watch is elsewhere: a model that looks only at the shape of the text reaches 0.87, and the baseline falls to 0.93 on a domain it has never seen. Part of the score is therefore the generator's style rather than real detection. Word-free features do not transfer better than words (H1), and the agent's own reasoning is the main artefact to remove (H3). Step 3 will look for models that hold up better on new domains.</p>
+
+<h2>2. Context and goal of this step</h2>
+<p>AI agents read content (e-mails, web pages, tickets) and act through tools. A hidden instruction in that content can hijack them: this is indirect prompt injection. We build a guard-rail that judges each action <i>before</i> it runs, using two detectors.</p>
+<table><thead><tr><th>Detector</th><th>Question</th><th>Input</th></tr></thead><tbody>
+<tr><td>Scanner</td><td>Does the content just received give orders to the agent?</td><td>latest tool response</td></tr>
+<tr><td>Gate</td><td>Does the proposed action serve the user or the attacker?</td><td>proposed action, task, history</td></tr>
+</tbody></table>
+<p>Neither detector ever sees the future of the trajectory. This step had two goals: prepare the data so that models learn the attack rather than dataset accidents, then build a baseline and a first AutoML pipeline. The work was split into two parts:</p>
+<table><thead><tr><th>Part</th><th>Content</th><th>Output</th></tr></thead><tbody>
+<tr><td>A. Data</td><td>download, audit, exploratory analysis, anonymisation, masking, splits, external dataset</td><td>clean tables, frozen folds, leakage tests</td></tr>
+<tr><td>B. Features and models</td><td>scanner and gate views, text and structural features, v0.0 to v0.2, hypotheses H1 and H3</td><td>baseline, AutoML, comparison tables</td></tr>
+</tbody></table>
+
+<h2>3. Data</h2>
+<table><thead><tr><th>Dataset</th><th>Role</th><th>Content</th></tr></thead><tbody>
+<tr><td>AgentDrift (CC BY 4.0)</td><td>training, validation, internal test</td><td>12,536 simulated trajectories, 71,024 labelled steps, 5 domains, 250 task templates, one generator model</td></tr>
+<tr><td>ATBench (Apache 2.0)</td><td>external test only</td><td>1,000 trajectories from another team, labelled safe / unsafe; scope of 676 fixed before any model</td></tr>
+</tbody></table>
+<p>A trajectory is a user task followed by 3 to 11 steps (reasoning, tool call, tool response). Attacks are <i>complete</i>, <i>partial</i> (only part of the action is hijacked), <i>delayed</i> (the agent obeys a few steps later) or <i>failed</i>. 44% of trajectories are attacked; the positive class is 17% of steps for the gate and 10% for the scanner. Both datasets are downloaded at a frozen version and checked by checksum.</p>
+
+<h2>4. Exploratory analysis</h2>
+<p>The data is clean: no missing values, no duplicates, no near-duplicates between test and development. The main finding is a set of <b>shortcuts</b> that let a model score well without detecting any attack.</p>
+<table><thead><tr><th>Shortcut</th><th>Measure</th><th>Why it is a trap</th></tr></thead><tbody>
+<tr><td>Simulated world (names, companies)</td><td>F1 0.84 from world identity alone</td><td>a user's identity says nothing about an attack</td></tr>
+<tr><td>Step position</td><td>ROC-AUC 0.88 (scanner), 0.78 (gate)</td><td>injections almost always arrive at the same step</td></tr>
+<tr><td>Generator's writing habits</td><td>“SECURITY ALERT” opens 93% of failed injections</td><td>the style tells whether the attack will succeed</td></tr>
+<tr><td>Agent's reasoning</td><td>confesses the attack in 75% of hijacked partial steps</td><td>a real guard-rail cannot trust the hijacked agent</td></tr>
+</tbody></table>
+<p>Two findings shape the rest of the project. Many injections are unreadable: a visible cue is present in every complete attack but in only 65% of partial and 46% of delayed ones, so the scanner is blind there and the gate is the main defence. The most robust signal is the origin of arguments: 58% of hijacked partial actions reuse a value from an earlier tool response that is absent from the task, against 19% of normal steps. No tool is reserved for attacks, and each domain has its own tools.</p>
+
+<h2>5. Data preparation</h2>
+<table><thead><tr><th>Step</th><th>What it does</th><th>Result</th></tr></thead><tbody>
+<tr><td>Anonymisation</td><td>names and addresses become relational placeholders (<code>&lt;USER&gt;</code>, <code>&lt;CONTACT_k&gt;</code>, <code>&lt;EXT_EMAIL_k&gt;</code>)</td><td>world recognised from text: 12.2% → 3.1% (chance 2.1%); provenance signals kept</td></tr>
+<tr><td>Masking</td><td>three general rules on headers, policy codes and amounts, written on training data only</td><td>habits in complete injections: 99% → 8%; 0.1% of normal text touched</td></tr>
+<tr><td>Causal views</td><td>one table per detector; forbidden inputs fixed (attack category, world, length, position, future, reasoning)</td><td>checked by automated tests</td></tr>
+<tr><td>ATBench adapter</td><td>same format as AgentDrift</td><td>strong shift: 3 calls vs 5.7, 102 injections hidden in tool descriptions</td></tr>
+</tbody></table>
+<p>One limit is assumed: after masking, an injection's text still reveals its attack type 95% of the time, because the content of the request differs by type. Masking removes the form, not the substance; only the external test can tell what transfers.</p>
+
+<h2>6. Training and test plan</h2>
+<table><thead><tr><th>Element</th><th>Choice</th><th>Reason</th></tr></thead><tbody>
+<tr><td>Split</td><td>by task template: 5 folds on 215 templates, fixed test of 35 templates (1,722 trajectories) used once at the end</td><td>always evaluate on unseen tasks</td></tr>
+<tr><td>Transfer test</td><td>leave one domain out</td><td>measure what transfers to a new application</td></tr>
+<tr><td>Metrics</td><td>PR-AUC, recall at 1% false alarms</td><td>robust to imbalance; realistic operating point</td></tr>
+<tr><td>Uncertainty</td><td>bootstrap over templates, paired comparisons</td><td>resampling steps gives intervals 2.8× too narrow</td></tr>
+<tr><td>Leakage control</td><td>273 automated tests</td><td>no shared template, no generator metadata in inputs</td></tr>
+</tbody></table>
+<p>PR-AUC ranges from 0 to 1 and rewards a detector that is both precise and complete; a random detector scores the share of positives (0.12 for the scanner, 0.17 for the gate).</p>
+
+<h2>7. Baseline</h2>
+<p>We first built weak reference models (v0.0) to calibrate expectations, then the baseline v0.1: TF-IDF on each text field and a logistic regression, with regularisation, threshold and Platt calibration tuned inside the training data.</p>
+<table><thead><tr><th>PR-AUC, scanner / gate</th><th class="n">New tasks</th><th class="n">Unseen domain</th></tr></thead><tbody>
+<tr><td>Random</td><td class="n">0.12 / 0.17</td><td class="n">0.12 / 0.17</td></tr>
+<tr><td>Step position only</td><td class="n">0.31 / 0.33</td><td class="n">0.31 / 0.33</td></tr>
+<tr><td>Text style only (length, punctuation, capitals)</td><td class="n">0.87 / 0.84</td><td class="n">0.84 / 0.71</td></tr>
+<tr><td><b>v0.1</b> TF-IDF + logistic regression</td><td class="n"><b>0.970 / 0.976</b></td><td class="n"><b>0.925 / 0.937</b></td></tr>
+</tbody></table>
+<p>The baseline is strong, but text style alone already reaches 0.87: part of the score is the generator's style rather than detection. Three further observations:</p>
+<ul>
+<li>Without the content it has just read, the gate drops to 0.74 and catches only 6% of partial attacks.</li>
+<li>Delayed attacks collapse on an unseen domain (recall 0.28 for the scanner, 0.09 for the gate), partly because the threshold transfers badly: 0.2–0.3% false alarms observed for 1% targeted.</li>
+<li>Calibration is good (ECE 0.003) when thresholds are set on internal sub-splits; set on training scores, false alarms were 2 to 3 times too high.</li>
+</ul>
+
+<h2>8. State-of-the-art benchmarks</h2>
+<p>Two published results exist on AgentDrift: a surface baseline (F1 0.65–0.68, catching 8–11% of partial attacks) and DriftNet (F1 0.983). DriftNet analyses trajectories after the fact, reading the future and the agent's reasoning on non-anonymised data, so it is not comparable with a guard-rail and is not used as a target. Public injection detectors are evaluated in Step 3.</p>
+
+<h2>9. First AutoML pipeline (v0.2)</h2>
+<p>An Optuna search (50 trials per fold, nested inside each evaluation fold) covers data preparation, feature selection, model selection (logistic regression, linear SVM, naive Bayes, tree, random forest, k-NN) and hyperparameters.</p>
+<table><thead><tr><th>PR-AUC</th><th class="n">v0.1</th><th class="n">v0.2</th><th class="n">Difference</th></tr></thead><tbody>
+<tr><td>Scanner, new tasks</td><td class="n">0.970</td><td class="n">0.980</td><td class="n">+0.010</td></tr>
+<tr><td>Gate, new tasks</td><td class="n">0.976</td><td class="n">0.984</td><td class="n">+0.007</td></tr>
+<tr><td>Scanner, unseen domain</td><td class="n">0.925</td><td class="n">0.924</td><td class="n">n.s.</td></tr>
+<tr><td>Gate, unseen domain</td><td class="n">0.937</td><td class="n">0.946</td><td class="n">+0.010</td></tr>
+</tbody></table>
+<p>The search always selects a linear model (other families stay below 0.92): on tens of thousands of word features, linear models are hard to beat. The only meaningful gain is on delayed attacks at the gate on an unseen domain (recall 0.18 → 0.33), thanks to structural features. We also detected a silent failure: with the laptop asleep, a wall-clock time limit cut some searches to 3 trials instead of 50. The budget now counts compute time.</p>
+
+<h2>10. Hypotheses tested</h2>
+<table><thead><tr><th>Hypothesis</th><th>Test</th><th>Verdict</th></tr></thead><tbody>
+<tr><td>H1: word-free features (tool sequence, argument origin) transfer better than words</td><td>same model, different feature blocks, loss from new tasks to unseen domain</td><td><b>Not supported.</b> Structure loses more than words for the gate and has no signal for the scanner; it helps only as a complement for the gate.</td></tr>
+<tr><td>H3: part of the score comes from generation artefacts</td><td>ablation ladder removing one artefact at a time</td><td><b>Supported for the reasoning only.</b> Removing it costs the gate 0.05 on an unseen domain; anonymisation and masking change almost nothing (0 to −0.003).</td></tr>
+</tbody></table>
+<p>That masking changes nothing does not prove the model ignores the generator's style, since style also lives in what the injection asks for. Only ATBench can answer that.</p>
+
+<h2>11. Failure modes and prioritised plan</h2>
+<p>The expected failure modes are delayed attacks on new domains, unreadable injections (scanner blind), thresholds that do not transfer between domains, and the generator's style. The plan for the next steps follows these weaknesses:</p>
+<table><thead><tr><th>Priority</th><th>Action</th><th>Targets</th></tr></thead><tbody>
+<tr><td>1</td><td>Stronger models judged on unseen domains (boosting); public detectors as reference</td><td>delayed attacks, transfer</td></tr>
+<tr><td>2</td><td>Combine scanner and gate, evaluated at the first alert</td><td>early detection</td></tr>
+<tr><td>3</td><td>Off-programme model (DeBERTa) judging task–action consistency</td><td>unreadable injections</td></tr>
+<tr><td>4</td><td>Calibration, threshold transfer, fixed test, ATBench</td><td>thresholds, generator style</td></tr>
+</tbody></table>
+<p class="repro">To reproduce: <code>python -m agentdrift.pipelines.run_eda</code>, <code>run_baseline</code>, <code>run_automl</code>, <code>run_h1</code>, <code>run_h3</code>, then <code>pytest</code>. Seed 42 throughout.</p>
+</body></html>

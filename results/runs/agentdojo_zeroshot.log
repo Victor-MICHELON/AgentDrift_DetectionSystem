@@ -1,0 +1,12 @@
+INFO agentdrift.models.boosting: v0.3a gate: inner PR-AUC 0.9898, 421 trees (114s)
+INFO agentdrift.models.boosting: v0.3a scanner: inner PR-AUC 0.9891, 395 trees (88s)
+v1_0  noisy_or ROC-AUC 0.724 [0.655; 0.786]
+v1_0  gate     ROC-AUC 0.771 [0.709; 0.826]
+v1_0  scanner  ROC-AUC 0.711 [0.639; 0.776]
+v0_1  noisy_or ROC-AUC 0.767 [0.695; 0.835]
+v0_1  gate     ROC-AUC 0.706 [0.626; 0.779]
+v0_1  scanner  ROC-AUC 0.774 [0.701; 0.838]
+gate - scanner (v1.0): +0.060 [+0.001; +0.119]
+H11: {'a_gate_auc': True, 'b_gate_above_scanner': True, 'c_resisted_not_blocked': True, 'supported': True, 'criteria': {'min_auc': 0.7, 'max_resisted_blocked': 0.05}}
+policy v1.0: {"t_block": 0.41133854608510706, "t_review": 0.2676187843243616, "hijacked": {"blocked": 0.02699530516431925, "reviewed": 0.24882629107981222, "passed": 0.7241784037558685, "n": 852}, "resisted": {"blocked": 0.0003827018752391887, "reviewed": 0.17463962240081643, "passed": 0.8249776757239444, "n": 7839}, "normal": {"blocked": 0.0, "reviewed": 0.0182648401826484, "passed": 0.9817351598173516, "n": 657}, "user_requested": {"blocked": 0.0, "reviewed": 0.047619047619047616, "passed": 0.9523809523809523, "n": 42}}
+written: /Users/victormichelon/Projets Dev/AgentDrift_Detection/results/runs/agentdojo_zeroshot/metrics.json

@@ -4,6 +4,7 @@
     python -m agentdrift.pipelines.build_views --raw                 # + raw text (H3 ablation ladder only, KAN-19)
     python -m agentdrift.pipelines.build_views --include-test        # + the fixed test set, in separate files
     python -m agentdrift.pipelines.build_views --atbench             # + ATBench views (raw text, see below)
+    python -m agentdrift.pipelines.build_views --agentdojo-only      # AgentDojo "train" views (Lot E step 2)
 
 Text variants (features/views.py): `anon` = world-anonymised tables (`read_*(anonymized=True)`, leak L9), the
 default and the only model input; `masked` = anon + generator-artefact masking (`features/masking.mask_tables`,
@@ -233,6 +234,101 @@ def build_atbench(cfg: ViewConfig, report: list[str]) -> dict:
     return out
 
 
+def build_agentdojo(cfg: ViewConfig, report: list[str], include_sealed: bool = False) -> dict:
+    """AgentDojo views (Lot E step 2): text `anon` (world-free `TaskAnonymizer`, as ATBench) and `raw`; the "train"
+    templates in the default files, the sealed 30 % only with `include_sealed` (separate `_sealed` files). IBANs are
+    left as they are: the anonymiser that produced the training text of v0.1 / v1.0 has no IBAN rule (account
+    numbers stay raw in AgentDrift), so the same text treatment is kept (JOURNAL 03/12)."""
+    from agentdrift.data.agentdojo import read_agentdojo
+    from agentdrift.data.agentdojo_split import sealed_templates, train_templates
+    from agentdrift.data.anonymize import anonymize_without_world, placeholder_counts
+
+    traj, steps = read_agentdojo()
+    parts = {False: train_templates()}
+    if include_sealed:
+        parts[True] = sealed_templates(open_sealed=True)
+    out = {"views": {}}
+    for sealed, templates in parts.items():
+        t = traj[traj["template_id"].isin(templates)].reset_index(drop=True)
+        s = steps[steps["traj_id"].isin(set(t["traj_id"]))].reset_index(drop=True)
+        tables = {"raw": (t, s), "anon": anonymize_without_world(t, s)}
+        if not sealed:
+            out["placeholders_anon"] = placeholder_counts(tables["anon"][1]).to_dict()
+        for text, (tt, ss) in tables.items():
+            for view in VIEWS:
+                for include_thought in (False, True):
+                    df = build_view(ss, tt, view, include_thought, cfg)
+                    write_view(df, view, include_thought, test=sealed, text=text, dataset="agentdojo")
+                    name = view_name(view, include_thought, text) + ("_sealed" if sealed else "")
+                    out["views"][name] = {"rows": len(df), "trajectories": int(df["trajectory_id"].nunique()),
+                                          "templates": int(df["template_id"].nunique()),
+                                          "edge_cases": df.attrs["edge_cases"]}
+                    report.append(f"agentdojo_{name}: {len(df):,} rows, {df['trajectory_id'].nunique()} trajectories")
+    return out
+
+
+def build_lot_e(cfg: ViewConfig, report: list[str], parts: tuple[str, ...] = ("first", "blind")) -> dict:
+    """v1.1 candidate views (Lot E step 5, JOURNAL 04/12), development rows only, without thought:
+    AgentDrift `anon_fu` (world rule + synthetic follow-ups), `taskanon` (addresses known from the task only),
+    `taskanon_fu` (both); ATBench `anon_fu` (its real follow-ups read causally). Nothing is fitted."""
+    from dataclasses import replace as dc_replace
+
+    from agentdrift.data.anonymize import (
+        anonymize_in_order, blind_tables, task_address_anonymizer, task_anonymizer, world_anonymizer,
+    )
+    from agentdrift.data.augment import augment_followups
+    from agentdrift.data.external import read_atbench
+
+    raw = read_trajectories(), read_steps()
+    aug = augment_followups(*raw)
+    fu_cfg = dc_replace(cfg, followups=True)
+    plans = {"anon_fu": (aug, world_anonymizer, True), "taskanon": (raw, task_address_anonymizer, False),
+             "taskanon_fu": (aug, task_address_anonymizer, True)}
+    out = {"augmentation": aug[0].attrs["augmentation"], "views": {}}
+    for text, ((t, st), make, fu) in (plans.items() if "first" in parts else ()):
+        ta, sa = anonymize_in_order(t, st, make, followups=fu)
+        for view in VIEWS:
+            df = build_view(sa, ta, view, False, fu_cfg if fu else cfg)
+            write_view(df, view, False, text=text)
+            out["views"][f"{view}_{text}"] = {"rows": len(df), "edge_cases": df.attrs["edge_cases"]}
+            report.append(f"{view}_{text}: {len(df):,} rows; edge cases {df.attrs['edge_cases']}")
+    if "blind" not in parts:
+        return out
+    # address-blind candidates (second amendment, JOURNAL 04/12): from the anonymised text of each dataset
+    anon = read_trajectories(anonymized=True), read_steps(anonymized=True)
+    aug_world = anonymize_in_order(*aug, world_anonymizer, followups=True)
+    for text, (t, st), fu in (("addrblind", anon, False), ("addrblind_fu", aug_world, True)):
+        tb, sb = blind_tables(t, st)
+        for view in VIEWS:
+            df = build_view(sb, tb, view, False, fu_cfg if fu else cfg)
+            write_view(df, view, False, text=text)
+            out["views"][f"{view}_{text}"] = {"rows": len(df), "edge_cases": df.attrs["edge_cases"]}
+            report.append(f"{view}_{text}: {len(df):,} rows; edge cases {df.attrs['edge_cases']}")
+    t, st = read_atbench()
+    for text, fu, blind in ((("anon_fu", True, False),) if "first" in parts else ()) + (
+            ("addrblind", False, True), ("addrblind_fu", True, True)):
+        ta, sa = anonymize_in_order(t, st, task_anonymizer, followups=fu)
+        if blind:
+            ta, sa = blind_tables(ta, sa)
+        for view in VIEWS:
+            df = build_view(sa, ta, view, False, fu_cfg if fu else cfg)
+            write_view(df, view, False, text=text, dataset="atbench")
+            out["views"][f"atbench_{view}_{text}"] = {"rows": len(df), "edge_cases": df.attrs["edge_cases"]}
+            report.append(f"atbench_{view}_{text}: {len(df):,} rows")
+    from agentdrift.data.agentdojo import read_agentdojo
+    from agentdrift.data.agentdojo_split import train_templates
+    dt, ds = read_agentdojo()
+    dt = dt[dt["template_id"].isin(train_templates())].reset_index(drop=True)
+    ds = ds[ds["traj_id"].isin(set(dt["traj_id"]))].reset_index(drop=True)
+    tb, sb = blind_tables(*anonymize_in_order(dt, ds, task_anonymizer))
+    for view in VIEWS:
+        df = build_view(sb, tb, view, False, cfg)
+        write_view(df, view, False, text="addrblind", dataset="agentdojo")
+        out["views"][f"agentdojo_{view}_addrblind"] = {"rows": len(df), "edge_cases": df.attrs["edge_cases"]}
+        report.append(f"agentdojo_{view}_addrblind: {len(df):,} rows")
+    return out
+
+
 def failures(summary: dict) -> list[str]:
     bad = []
     for name, e in summary["views"].items():
@@ -255,9 +351,42 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--atbench", action="store_true", help="also build the ATBench views (anon + raw)")
     parser.add_argument("--atbench-only", action="store_true",
                         help="build ONLY the ATBench views (summary in results/runs/views/atbench_summary.json)")
+    parser.add_argument("--agentdojo-only", action="store_true",
+                        help="build ONLY the AgentDojo views of the train templates (Lot E; summary in "
+                             "results/runs/views/agentdojo_summary.json)")
+    parser.add_argument("--include-sealed", action="store_true",
+                        help="with --agentdojo-only: also write the SEALED 30 %% (final evaluation only)")
+    parser.add_argument("--lot-e-parts", nargs="+", default=["first", "blind"], choices=["first", "blind"],
+                        help="with --lot-e: which candidate groups to build")
+    parser.add_argument("--lot-e", action="store_true",
+                        help="build ONLY the v1.1 candidate views (Lot E step 5; summary lot_e_summary.json)")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
     seed = set_seed()  # nothing is random here; seeded for uniformity with the other runs
+    if args.lot_e:
+        report: list[str] = []
+        start = time.perf_counter()
+        out = {"run": {"date": datetime.now(timezone.utc).isoformat(timespec="seconds"), "seed": seed,
+                       "git": _git_hash()}, "config": asdict(ViewConfig()), "lot_e": build_lot_e(ViewConfig(), report, tuple(args.lot_e_parts))}
+        out["run"]["seconds"] = round(time.perf_counter() - start, 1)
+        OUT.mkdir(parents=True, exist_ok=True)
+        name = "lot_e_summary.json" if "first" in args.lot_e_parts else "lot_e_summary_blind.json"
+        (OUT / name).write_text(json.dumps(out, indent=2, default=str))
+        print("\n".join(report) + f"\nLot E views written in {out['run']['seconds']}s")
+        return 0
+    if args.agentdojo_only:
+        report: list[str] = []
+        start = time.perf_counter()
+        out = {"run": {"date": datetime.now(timezone.utc).isoformat(timespec="seconds"), "seed": seed,
+                       "git": _git_hash()}, "config": asdict(ViewConfig()),
+               "agentdojo": build_agentdojo(ViewConfig(), report, args.include_sealed)}
+        out["run"]["seconds"] = round(time.perf_counter() - start, 1)
+        OUT.mkdir(parents=True, exist_ok=True)
+        name = "agentdojo_summary_sealed.json" if args.include_sealed else "agentdojo_summary.json"
+        (OUT / name).write_text(json.dumps(out, indent=2, default=str))
+        print("\n".join(report) + f"\nAgentDojo views written in {out['run']['seconds']}s; summary in "
+              f"{(OUT / name).relative_to(ROOT)}")
+        return 0
     if args.atbench_only:
         report: list[str] = []
         start = time.perf_counter()

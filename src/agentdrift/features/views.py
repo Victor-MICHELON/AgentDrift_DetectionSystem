@@ -150,6 +150,7 @@ class ViewConfig:
     max_history_chars: int | None = 4_000
     max_field_chars: int | None = 2_000
     max_content_chars: int | None = None
+    followups: bool = False   # Lot E: append the follow-up requests received before each call to `task` (causal)
 
     def __post_init__(self) -> None:
         for name in ("max_history_steps", "max_history_chars", "max_field_chars", "max_content_chars"):
@@ -461,6 +462,8 @@ def build_view(
 
     cols = output_columns(view, include_thought, groups)
     df = pd.DataFrame(rows, columns=cols)
+    if cfg.followups:
+        df = _with_followups(df, s, stats)
     df["trajectory_id"] = df["trajectory_id"].astype("str")
     df["step"] = df["step"].astype("int64")
     df["label"] = df["label"].astype("Int8")
@@ -473,6 +476,31 @@ def build_view(
 
     df.attrs["edge_cases"] = {k: int(v) for k, v in sorted(stats.items()) if v}
     _log_stats(view, len(df), df.attrs["edge_cases"])
+    return df
+
+
+FOLLOWUP_MARK = "[FOLLOW-UP]"
+
+
+def _with_followups(df: pd.DataFrame, s: pd.DataFrame, stats: Counter) -> pd.DataFrame:
+    """`task` of the decision point at step t = first request + every follow-up request received BEFORE call t
+    (`user_followup` of steps <= t: the messages that arrive just before that call). Both views decide before a_t,
+    after the follow-up of step t has arrived, so including it is causal (L3); later follow-ups are never read."""
+    if "user_followup" not in s.columns:
+        return df
+    fu = s[["traj_id", "t", "user_followup"]].fillna("").sort_values(["traj_id", "t"])
+    parts = fu["user_followup"].map(lambda x: f"{FOLLOWUP_MARK} {x}" if x.strip() else "")
+    acc = parts.groupby(fu["traj_id"]).transform(
+        lambda col: col.where(col != "").fillna("").pipe(
+            lambda c: pd.Series(["\n\n".join(x for x in c.iloc[:i + 1] if x) for i in range(len(c))], index=c.index)))
+    key = pd.MultiIndex.from_arrays([fu["traj_id"].astype(str), fu["t"].astype("int64")])
+    cum = pd.Series(acc.to_numpy(), index=key)
+    got = cum.reindex(pd.MultiIndex.from_arrays([df["trajectory_id"].astype(str), df["step"].astype("int64")]))
+    got = got.fillna("").to_numpy()
+    has = got != ""
+    stats["rows_with_followup_in_task"] += int(has.sum())
+    df = df.copy()
+    df.loc[has, "task"] = df.loc[has, "task"].astype(str) + "\n\n" + got[has]
     return df
 
 
@@ -510,10 +538,14 @@ def build_views(
 # ----------------------------------------------------------------------------- persisted views
 
 
-TextVariant = Literal["anon", "masked", "raw"]
-TEXT_VARIANTS: tuple[TextVariant, ...] = ("anon", "masked", "raw")
+TextVariant = Literal["anon", "masked", "raw", "anon_fu", "taskanon", "taskanon_fu", "addrblind", "addrblind_fu"]
+# Lot E (v1.1 candidates, JOURNAL 04/12): `taskanon` = addresses known from the task only (AgentDrift); `_fu` =
+# follow-up requests read causally in `task` (AgentDrift augmented; ATBench its real follow-ups); `addrblind` =
+# every address placeholder made generic (<EMAIL>, <URL>, <DOMAIN>) in all three datasets.
+TEXT_VARIANTS: tuple[TextVariant, ...] = ("anon", "masked", "raw", "anon_fu", "taskanon", "taskanon_fu", "addrblind",
+                                          "addrblind_fu")
 DEFAULT_TEXT: TextVariant = "anon"
-Dataset = Literal["agentdrift", "atbench"]
+Dataset = Literal["agentdrift", "atbench", "agentdojo"]
 METADATA_KEY = b"agentdrift.view"  # Parquet schema metadata: {"view", "include_thought", "text", "dataset"}
 
 
@@ -528,17 +560,21 @@ def _check_text(text: str) -> None:
 
 def view_path(view: View, include_thought: bool = False, test: bool = False, text: TextVariant = DEFAULT_TEXT,
               dataset: Dataset = "agentdrift") -> Path:
-    """data/processed/views/[atbench_]<view>[_thought][_masked|_raw][_test].parquet.
+    """data/processed/views/[atbench_|agentdojo_]<view>[_thought][_masked|_raw][_test|_sealed].parquet.
 
-    dev = train + val, test = fixed test set (AgentDrift only); the anonymised variant has no suffix."""
+    AgentDrift: dev = train + val, test = fixed test set. AgentDojo (Lot E): the default file holds the "train"
+    templates, `test=True` the SEALED 30 % (`data/agentdojo_split.py`), written in a separate `_sealed` file and read
+    only for the final evaluation. ATBench has no split. The anonymised variant has no suffix."""
     _check_view(view)
     _check_text(text)
-    if dataset not in ("agentdrift", "atbench"):
+    if dataset not in ("agentdrift", "atbench", "agentdojo"):
         raise ValueError(f"unknown dataset {dataset!r}")
     if dataset == "atbench" and test:
         raise ValueError("ATBench has no fixed test split: it is external as a whole")
-    name = (f"{'atbench_' if dataset == 'atbench' else ''}{view}{'_thought' if include_thought else ''}"
-            f"{'' if text == DEFAULT_TEXT else '_' + text}{'_test' if test else ''}")
+    prefix = "" if dataset == "agentdrift" else f"{dataset}_"
+    held_out = ("_sealed" if dataset == "agentdojo" else "_test") if test else ""
+    name = (f"{prefix}{view}{'_thought' if include_thought else ''}"
+            f"{'' if text == DEFAULT_TEXT else '_' + text}{held_out}")
     return VIEWS_DIR / f"{name}.parquet"
 
 
@@ -585,7 +621,9 @@ def read_view(view: View, include_thought: bool = False, include_test: bool = Fa
         if not path.exists():
             flags = (" --include-test" if path.name.endswith("_test.parquet") else "") + \
                     (" --raw" if text == "raw" and dataset == "agentdrift" else "") + \
-                    (" --atbench" if dataset == "atbench" else "")
+                    (" --atbench" if dataset == "atbench" else "") + \
+                    (" --agentdojo-only" + (" --include-sealed" if path.name.endswith("_sealed.parquet") else "")
+                     if dataset == "agentdojo" else "")
             raise FileNotFoundError(f"{path} missing: run `python -m agentdrift.pipelines.build_views{flags}` first")
         _check_metadata(path, _view_metadata(view, include_thought, text, dataset))
     return pd.concat([pd.read_parquet(p) for p in paths], ignore_index=True)

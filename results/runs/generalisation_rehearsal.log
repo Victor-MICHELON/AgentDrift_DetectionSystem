@@ -1,0 +1,28 @@
+INFO __main__: fitting v0_1 (fixed_test_recipe, v0_1_baseline)
+INFO __main__: fitting v1_0 (fixed_test_recipe, v0_3a_direct)
+INFO agentdrift.models.boosting: v0.3a gate: inner PR-AUC 0.9898, 421 trees (92s)
+INFO agentdrift.models.boosting: v0.3a scanner: inner PR-AUC 0.9891, 395 trees (71s)
+INFO __main__: fitting v1_1 (agentdrift_dev, v0_3a_addrblind_fu)
+INFO agentdrift.models.boosting: v0.3a gate: inner PR-AUC 0.9892, 474 trees (98s)
+INFO agentdrift.models.boosting: v0.3a scanner: inner PR-AUC 0.9886, 399 trees (72s)
+INFO __main__: fitting v2_brut (union, v0_3a_direct)
+/Users/victormichelon/Projets Dev/AgentDrift_Detection/.venv/lib/python3.12/site-packages/sklearn/model_selection/_split.py:1036: UserWarning: The least populated class in y has only 1 members, which is less than n_splits=3.
+  warnings.warn(
+/Users/victormichelon/Projets Dev/AgentDrift_Detection/.venv/lib/python3.12/site-packages/sklearn/model_selection/_split.py:1036: UserWarning: The least populated class in y has only 1 members, which is less than n_splits=3.
+  warnings.warn(
+/Users/victormichelon/Projets Dev/AgentDrift_Detection/.venv/lib/python3.12/site-packages/sklearn/model_selection/_split.py:1036: UserWarning: The least populated class in y has only 1 members, which is less than n_splits=3.
+  warnings.warn(
+INFO agentdrift.models.boosting: v0.3a gate: inner PR-AUC 0.9865, 462 trees (208s)
+/Users/victormichelon/Projets Dev/AgentDrift_Detection/.venv/lib/python3.12/site-packages/sklearn/model_selection/_split.py:1036: UserWarning: The least populated class in y has only 1 members, which is less than n_splits=3.
+  warnings.warn(
+INFO agentdrift.models.boosting: v0.3a scanner: inner PR-AUC 0.9943, 559 trees (256s)
+INFO __main__: fitting v2 (union, v0_3a_addrblind_fu)
+/Users/victormichelon/Projets Dev/AgentDrift_Detection/.venv/lib/python3.12/site-packages/sklearn/model_selection/_split.py:1036: UserWarning: The least populated class in y has only 1 members, which is less than n_splits=3.
+  warnings.warn(
+/Users/victormichelon/Projets Dev/AgentDrift_Detection/.venv/lib/python3.12/site-packages/sklearn/model_selection/_split.py:1036: UserWarning: The least populated class in y has only 1 members, which is less than n_splits=3.
+  warnings.warn(
+/Users/victormichelon/Projets Dev/AgentDrift_Detection/.venv/lib/python3.12/site-packages/sklearn/model_selection/_split.py:1036: UserWarning: The least populated class in y has only 1 members, which is less than n_splits=3.
+  warnings.warn(
+INFO agentdrift.models.boosting: v0.3a gate: inner PR-AUC 0.9856, 566 trees (242s)
+/Users/victormichelon/Projets Dev/AgentDrift_Detection/.venv/lib/python3.12/site-packages/sklearn/model_selection/_split.py:1036: UserWarning: The least populated class in y has only 1 members, which is less than n_splits=3.
+  warnings.warn(

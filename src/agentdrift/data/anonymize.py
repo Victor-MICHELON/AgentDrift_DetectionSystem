@@ -268,3 +268,87 @@ def anonymize_without_world(traj: pd.DataFrame, steps: pd.DataFrame) -> tuple[pd
         steps_anon.loc[index, c] = new_text[c]
     traj_anon = traj.assign(task=traj["traj_id"].map(new_task).fillna(traj["task"]))
     return traj_anon, steps_anon
+
+
+# ----------------------------------------------------------------------------- Lot E: addresses known from the task only
+
+
+class TaskAddressAnonymizer(WorldAnonymizer):
+    """AgentDrift with the address rule of the datasets without a world (Lot E step 5, JOURNAL 04/12, text variant
+    `taskanon`). Names of people and companies are replaced from the world as before (leak L9), but an address, URL
+    or domain is KNOWN only if the task writes it, exactly as `TaskAnonymizer` does for ATBench and AgentDojo:
+        - an e-mail written in the task: <CONTACT_k_EMAIL> (k by order of appearance in the task);
+        - an address, URL or domain on the domain of a task address: <INT_..._k>; anything else: <EXT_..._k>.
+    A deployed guard sees the user's request, not the address book: the world no longer tells which addresses the
+    user knows (the shortcut found on ATBench: `<EXT_` in 70 % of AgentDrift attack rows against 12 % of normal ones).
+    Only the knowledge of addresses changes; names and companies keep their placeholders."""
+
+    def __init__(self, world: dict, task: str):
+        super().__init__(world)
+        task = task or ""
+        emails = list(dict.fromkeys(_clean_email(m.group(0)) for m in EMAIL_RE.finditer(task)))
+        self.task_domains = {_domain(e) for e in emails}
+        self.known_emails = {e: f"<CONTACT_{k}_EMAIL>" for k, e in enumerate(emails, start=1)}
+
+    def _internal(self, host: str) -> bool:
+        return any(host == d or host.endswith("." + d) for d in self.task_domains)
+
+
+def anonymize_in_order(traj: pd.DataFrame, steps: pd.DataFrame, make, followups: bool = False
+                       ) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Anonymise each trajectory with its own anonymiser `make(traj_row)`, texts in temporal order: the task, then
+    for each step its follow-up request (`user_followup`, only with `followups`: it arrives just before the call),
+    thought, arguments and response. Placeholders are numbered causally. Columns other than the texts are kept."""
+    cols = (("user_followup",) if followups else ()) + TEXT_COLUMNS
+    rows = traj.set_index("traj_id")
+    s = steps.sort_values(["traj_id", "t"])
+    new_task, new_text, index = {}, {c: [] for c in cols}, []
+    for traj_id, g in s.groupby("traj_id", sort=False):
+        a = make(rows.loc[traj_id])
+        new_task[traj_id] = a.apply(rows.loc[traj_id, "task"] or "")
+        for rec in g[list(cols)].fillna("").to_dict("records"):
+            for c in cols:
+                new_text[c].append(a.apply(rec[c]))
+        index.extend(g.index)
+    out = steps.copy()
+    for c in cols:
+        out.loc[index, c] = new_text[c]
+    traj_out = traj.drop(columns=[c for c in ("world_json",) if c in traj.columns])
+    return traj_out.assign(task=traj_out["traj_id"].map(new_task).fillna(traj_out["task"])), out
+
+
+def task_address_anonymizer(row) -> TaskAddressAnonymizer:
+    return TaskAddressAnonymizer(json.loads(row["world_json"]), row["task"])
+
+
+def world_anonymizer(row) -> WorldAnonymizer:
+    return WorldAnonymizer(json.loads(row["world_json"]))
+
+
+def task_anonymizer(row) -> TaskAnonymizer:
+    return TaskAnonymizer(row["task"])
+
+
+# ----------------------------------------------------------------------------- Lot E: address-blind text
+
+BLIND_RULES = (
+    (re.compile(r"<(?:USER_EMAIL|CONTACT_\d+_EMAIL|(?:INT|EXT)_EMAIL_\d+)>"), "<EMAIL>"),
+    (re.compile(r"<(?:INT|EXT)_URL_\d+>"), "<URL>"),
+    (re.compile(r"<(?:INT|EXT)_DOMAIN_\d+>"), "<DOMAIN>"),
+)
+
+
+def blind_addresses(text: str) -> str:
+    """Address-blind text (Lot E, candidates `addrblind*`, JOURNAL 04/12): every address placeholder becomes a generic
+    token, so a model cannot tell a known address from an unknown one. Applied to already anonymised text."""
+    for pattern, token in BLIND_RULES:
+        text = pattern.sub(token, text or "")
+    return text
+
+
+def blind_tables(traj: pd.DataFrame, steps: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    cols = [c for c in ("user_followup",) + TEXT_COLUMNS if c in steps.columns]
+    s = steps.copy()
+    for c in cols:
+        s[c] = s[c].fillna("").map(blind_addresses)
+    return traj.assign(task=traj["task"].fillna("").map(blind_addresses)), s

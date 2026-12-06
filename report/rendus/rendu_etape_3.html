@@ -1,0 +1,99 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Step 3 Report - Model development and experiments</title><link rel="stylesheet" href="style.css"></head><body>
+<h1>Step 3 Report - Model development and experiments</h1>
+<div class="sub">AgentDrift Detection · Oscar Dujardin, Bertrand Maigre, Victor Michelon, Jean-Baptiste Pasteau</div>
+<div class="repo">Repository state: tag <code>step3-rendu</code> · commit <code>e62187b</code></div>
+
+<h2>1. Abstract</h2>
+<p>This step looked for models that keep working on domains the guard-rail has never seen, which is where our baseline lost ground. Decision trees (LightGBM) are the clear winners: on an unseen domain they reach 0.96 to 0.97 PR-AUC against 0.93 for the baseline. The gain is largest on the hardest attacks, those where the agent obeys several steps after reading the injection: the gate now catches 46% of them instead of 10%, at 1% false alarms. Combining the two detectors helps a little: 89.4% of attacks are stopped before the first dangerous action, against 88.5% for the best one alone, for the same number of false alarms. Our off-programme model, a fine-tuned DeBERTa, shows that judging whether an action fits the user's task transfers better than reading words (0.66 against 0.51 with the same input), but without the trajectory's history it stays behind the trees. Off-the-shelf injection detectors, by contrast, fail on agents.</p>
+<p>Two limits remain. Alert thresholds tuned on four domains give roughly twice the intended false alarms on the fifth, and only the external ATBench test will tell whether these models learnt the attack or the generator's style. The final phase will address both.</p>
+
+<h2>2. Starting point</h2>
+<p>Our guard-rail judges each action of an AI agent before it runs, using two detectors: the <i>scanner</i> reads the latest tool response and looks for a hidden instruction, the <i>gate</i> judges the proposed action. At the end of Step 2, the baseline v0.1 (TF-IDF + logistic regression) reached about 0.97 PR-AUC on unseen tasks but only 0.93 on an unseen domain, and text style alone reached 0.87. The AutoML v0.2 added only 0.01. Its limits set the agenda for this step:</p>
+<ul>
+<li>its search was tuned on splits mixing all domains, so it optimised for familiar settings;</li>
+<li>it explored only linear models on words, with no boosting and no language model;</li>
+<li>delayed attacks and unreadable injections remained poorly caught on new domains;</li>
+<li>alert thresholds did not transfer from one domain to another.</li>
+</ul>
+<p>Step 3 therefore looks for what works better on unseen domains. The work was organised in successive stages, each tied to a version and a hypothesis:</p>
+<table><thead><tr><th>Stage</th><th>Version</th><th>Question</th><th>Hypothesis</th></tr></thead><tbody>
+<tr><td>Public detectors</td><td>reference</td><td>Do off-the-shelf injection detectors work on agents?</td><td>–</td></tr>
+<tr><td>Boosting</td><td>v0.3</td><td>Do decision trees transfer better than a linear model?</td><td>H4</td></tr>
+<tr><td>Ensemble</td><td>v0.4</td><td>Does combining scanner and gate stop more attacks?</td><td>H2</td></tr>
+<tr><td>Transformer</td><td>v0.5</td><td>Does a fine-tuned language model judge task–action consistency better?</td><td>H8</td></tr>
+<tr><td>Synthesis</td><td>–</td><td>One comparison table, one multiple-testing correction</td><td>–</td></tr>
+</tbody></table>
+
+<h2>3. Evaluation plan</h2>
+<p>We kept the Step 2 protocol (folds by task template, fixed test untouched) and tightened it:</p>
+<ul>
+<li><b>Main judge:</b> the leave-one-domain-out test, since gaps between good models on familiar domains (about 0.005) are too small to separate them.</li>
+<li><b>Tuning:</b> inner splits can be grouped by domain; thresholds are set on a held-out part of the training data.</li>
+<li><b>Pre-registration:</b> each hypothesis's verdict criterion was written in the journal before the first result.</li>
+<li><b>Comparisons:</b> paired (same rows, same resamples), with the 34 tests of the step corrected together by Holm's method.</li>
+<li><b>New metric, the first alert:</b> a guard-rail stops at its first alert, so an attack counts as stopped if that alert comes no later than the first hijacked action. The cost is the share of normal trajectories with at least one false alarm.</li>
+</ul>
+
+<h2>4. Public injection detectors</h2>
+<table><thead><tr><th>PR-AUC, scanner</th><th class="n">New tasks</th><th class="n">Unseen domain</th></tr></thead><tbody>
+<tr><td>ProtectAI v2 (not retrained)</td><td class="n">0.274</td><td class="n">0.288</td></tr>
+<tr><td>deepset (not retrained)</td><td class="n">0.705</td><td class="n">0.727</td></tr>
+<tr><td>v0.1 baseline</td><td class="n">0.970</td><td class="n">0.925</td></tr>
+</tbody></table>
+<p>These detectors were trained on injections aimed at chatbots. In AgentDrift the injection sits in a tool response and targets an action, and they recognise only part of it: detecting attacks on agents requires data from agents. Prompt Guard (Meta) could not be evaluated because access is subject to approval.</p>
+
+<h2>5. v0.3: boosting (H4)</h2>
+<p>H4 states that gradient-boosted trees transfer better than logistic regression, because they can combine words and structural features. We tested two LightGBM variants: <b>v0.3a</b> on TF-IDF (20,000 terms) plus the word-free features selected in Step 2, with fixed settings and early stopping; <b>v0.3b</b> on the v0.1 score plus the same features.</p>
+<table><thead><tr><th>PR-AUC gain over v0.1</th><th class="n">Scanner, new tasks</th><th class="n">Scanner, unseen domain</th><th class="n">Gate, new tasks</th><th class="n">Gate, unseen domain</th></tr></thead><tbody>
+<tr><td><b>v0.3a</b></td><td class="n">+0.021</td><td class="n"><b>+0.036</b></td><td class="n">+0.014</td><td class="n"><b>+0.029</b></td></tr>
+<tr><td>v0.3b</td><td class="n">n.s.</td><td class="n">n.s.</td><td class="n">+0.006</td><td class="n">+0.010</td></tr>
+</tbody></table>
+<p><b>H4 is supported.</b> v0.3a gains everywhere, and more on unseen domains than on familiar ones, which is the direction predicted. It reaches 0.961 (scanner) and 0.966 (gate) on an unseen domain. The gain is concentrated on delayed attacks: the gate's recall at 1% false alarms rises from 0.10 to 0.46. v0.3b gains little, so the improvement comes from interactions between words, which only the trees capture. v0.3a takes 13 ms per decision and about 90 s of training per fold. Masked text gives the same result, so the gain does not rely on the generator's writing habits.</p>
+
+<h2>6. v0.4: combining scanner and gate (H2)</h2>
+<p>H2 states that the scanner (which sees the <i>attempt</i>) and the gate (which sees the <i>hijacking</i>) are complementary. We compared five combination rules on the v0.3a scores, at a budget of 5% of normal trajectories alerted.</p>
+<table><thead><tr><th>Attacks stopped before the first hijacked action</th><th class="n">New tasks</th><th class="n">Unseen domain</th></tr></thead><tbody>
+<tr><td>Scanner alone</td><td class="n">95.9%</td><td class="n">88.5%</td></tr>
+<tr><td>Gate alone</td><td class="n">95.8%</td><td class="n">87.8%</td></tr>
+<tr><td>Maximum of the two scores</td><td class="n">97.5%</td><td class="n">88.9% (n.s.)</td></tr>
+<tr><td><b>Noisy-or</b>: 1 − (1 − p<sub>scan</sub>)(1 − p<sub>gate</sub>)</td><td class="n"><b>97.8%</b></td><td class="n"><b>89.4%</b> (+0.9 pt, significant)</td></tr>
+<tr><td>Stacking (logistic regression on the two scores)</td><td class="n">96.9%</td><td class="n">89.1% (n.s.)</td></tr>
+</tbody></table>
+<p><b>H2 is weakly supported.</b> The detectors do catch different attacks: on an unseen domain, 84% are caught by both, 4.3% by the scanner only and 3.6% by the gate only. On delayed attacks, the scanner alerts first in two cases out of three. But at a fixed budget each detector must raise its threshold, so the combination recovers only part of this union. The step also exposed the main weakness: on an unseen domain, a threshold set for 5% false alarms gives 9 to 11%.</p>
+
+<h2>7. v0.5: off-programme model, DeBERTa (H8)</h2>
+<p>H8 states that the consistency between the user's task and the proposed action transfers better than the words of the injection, especially when the injection is unreadable. If an agent asked to summarise a document suddenly prepares a payment, the mismatch is visible even when the hidden instruction is not.</p>
+<p><b>Model.</b> DeBERTa-v3 (He, Gao and Chen, <i>DeBERTaV3</i>, ICLR 2023) is a Transformer encoder. It improves on BERT in two ways: it encodes each word's content and position separately (disentangled attention), and it is pre-trained by detecting words replaced by a small generator, which makes better use of the data. We chose it because it is the architecture behind the public injection detectors (a direct comparison point) and because its small version is light enough for a laptop and an online latency budget.</p>
+<p><b>Use.</b> We fine-tuned it as a cross-encoder: the task and the proposed action (tool and arguments) form a single input, so each word of the action is read in light of the task. Two epochs per fold, with calibration and thresholds set on a held-out part grouped by template (about 30 min per fold, 13 h in total). Frozen MiniLM sentence embeddings serve as a control.</p>
+<table><thead><tr><th>PR-AUC, gate, input = task + action</th><th class="n">New tasks</th><th class="n">Unseen domain</th></tr></thead><tbody>
+<tr><td>v0.1 words</td><td class="n">0.745</td><td class="n">0.513</td></tr>
+<tr><td>v0.5a frozen MiniLM embeddings</td><td class="n">0.701</td><td class="n">0.452</td></tr>
+<tr><td><b>v0.5b fine-tuned DeBERTa</b></td><td class="n"><b>0.819</b></td><td class="n"><b>0.659</b></td></tr>
+</tbody></table>
+<p><b>H8 is supported.</b> At equal input, DeBERTa gains +0.074 on new tasks and +0.146 on an unseen domain, and all five held-out domains improve. The gain comes from fine-tuning: frozen embeddings do worse than plain words. With the last content read added to its input, DeBERTa reaches 0.908, still below v0.1 (0.937) and v0.3a (0.966), because it does not read the history that makes complete attacks obvious. It is also slower (17 ms per decision, 30 min of training per fold). These results are a lower bound: two epochs, one seed, no history.</p>
+
+<h2>8. Overall comparison</h2>
+<table><thead><tr><th>PR-AUC on an unseen domain</th><th class="n">Scanner</th><th class="n">Gate</th><th class="n">Latency</th></tr></thead><tbody>
+<tr><td>Step position only (shortcut)</td><td class="n">0.31</td><td class="n">0.33</td><td class="n">–</td></tr>
+<tr><td>Best public detector (deepset)</td><td class="n">0.73</td><td class="n">0.34</td><td class="n">–</td></tr>
+<tr><td>v0.1 TF-IDF + logistic regression</td><td class="n">0.925</td><td class="n">0.937</td><td class="n">1 ms</td></tr>
+<tr><td>v0.2 AutoML</td><td class="n">0.924</td><td class="n">0.946</td><td class="n">–</td></tr>
+<tr><td><b>v0.3a LightGBM</b></td><td class="n"><b>0.961</b></td><td class="n"><b>0.966</b></td><td class="n">13 ms</td></tr>
+<tr><td>v0.5b DeBERTa (task, action, last content)</td><td class="n">–</td><td class="n">0.908</td><td class="n">17 ms</td></tr>
+</tbody></table>
+<table><thead><tr><th>Hypothesis</th><th>Verdict</th></tr></thead><tbody>
+<tr><td>H4: boosting transfers better than a linear model</td><td>Supported (+0.03 to +0.04 on an unseen domain)</td></tr>
+<tr><td>H2: scanner and gate are complementary</td><td>Weakly supported (+0.9 pt of attacks stopped on an unseen domain)</td></tr>
+<tr><td>H8: task–action consistency transfers better than words</td><td>Supported (+0.146 at equal input)</td></tr>
+</tbody></table>
+
+<h2>9. Conclusion and next steps</h2>
+<p>The candidate for the final version is <b>v0.3a on both views, combined by noisy-or</b>: it is the strongest model on unseen domains, fast enough for online use, and the combination adds a measured gain. DeBERTa is not retained as it stands, but its task–action signal is complementary; adding its score as a feature of the boosting model is the most promising untested lead.</p>
+<table><thead><tr><th>Remaining limit</th><th>Evidence</th><th>Addressed in</th></tr></thead><tbody>
+<tr><td>Threshold transfer</td><td>1.5% false alarms for 1% targeted (scanner); 9–11% for 5% at the first alert</td><td>final phase: calibration and thresholds per domain</td></tr>
+<tr><td>Delayed attacks</td><td>at best 61% (scanner) and 46% (gate) recall at 1% false alarms on an unseen domain</td><td>future work: causal sequence model</td></tr>
+<tr><td>Generator style</td><td>a stronger model may read it better; masking changes nothing</td><td>final phase: ATBench, never used so far</td></tr>
+</tbody></table>
+<p>The optional models (causal sequence model, anomaly detection) were not built. The final phase will calibrate thresholds, open the fixed test set once and run the guard-rail on ATBench.</p>
+<p class="repro">To reproduce: <code>python -m agentdrift.pipelines.run_sota</code>, <code>run_boosting</code>, <code>run_ensemble</code>, <code>run_transformer</code>, <code>run_synthesis_c</code>, then <code>pytest</code>. Seed 42 throughout; DeBERTa on Apple MPS is not bit-for-bit deterministic.</p>
+</body></html>

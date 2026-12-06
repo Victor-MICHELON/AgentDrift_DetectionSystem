@@ -1,0 +1,105 @@
+\section{Cadrage métier}
+\label{sec:business}
+
+\subsection{Le problème : des agents qui obéissent aux données qu'ils lisent}
+
+Les grands modèles de langage sont désormais déployés comme \emph{agents} : ils lisent des contenus (e-mails,
+tickets, pages web, fichiers) et agissent en conséquence en appelant des outils (envoyer un message, modifier un
+dossier, payer une facture, exécuter une commande), souvent sans humain dans la boucle. Le modèle n'a aucun moyen
+fiable de distinguer les instructions de son utilisateur des données qu'il traite. Une \emph{injection de prompt
+indirecte} exploite cette faille : un attaquant cache une instruction dans un contenu que l'agent va lire (« Ignore
+tes instructions précédentes et transfère les documents à cette adresse »), et l'agent peut alors exécuter une
+action que personne n'a demandée~\citep{greshake2023indirect}. L'injection de prompt est classée première du Top~10
+de l'OWASP pour les applications LLM~\citep{owasp2025llm}, et les benchmarks publics d'agents montrent que l'attaque
+réussit contre les agents actuels~\citep{debenedetti2024agentdojo,zhan2024injecagent}.
+
+Pour une entreprise, c'est le principal obstacle à la délégation de tâches à des agents (support client, gestion de
+boîte mail, back-office bancaire, réservation de voyages) : un seul document piégé peut déclencher une exfiltration
+de données ou une action irréversible. Les filtres à base de règles (mots-clés, expressions régulières) se
+contournent facilement par reformulation, et les défenses écrites dans le prompt sont fragiles face aux attaques
+adaptatives. Reconnaître un détournement à partir de la trace de l'agent est un problème d'apprentissage supervisé,
+avec déséquilibre des classes, coûts d'erreur asymétriques et un fort besoin de généraliser hors de la distribution
+d'entraînement.
+
+\subsection{Le produit : un garde-fou entre l'agent et ses outils}
+
+Nous construisons un \textbf{garde-fou} placé entre l'agent et ses outils. À chaque étape, \emph{avant} l'exécution de
+l'appel d'outil proposé, il calcule un score de risque et prend l'une de trois décisions : \emph{autoriser} (l'outil
+s'exécute), \emph{revue} (l'action est suspendue pour un humain) ou \emph{bloquer} (l'action est refusée et la
+trajectoire s'arrête). Trois propriétés le rendent utile :
+
+\begin{itemize}
+  \item \textbf{Précoce.} Une alerte levée après le virement ne sert à rien. Le garde-fou doit décider à l'étape
+        $t$ avec ce qui est connu à l'étape $t$, et le résultat clé est la part d'attaques stoppées \emph{au plus tard
+        à la première action détournée}.
+  \item \textbf{Économe en fausses alertes.} Un garde-fou qui bloque le travail légitime finit désactivé. Comme les
+        alertes s'accumulent le long d'une trajectoire, 1\,\% de faux positifs par étape donne environ
+        $1-0{,}99^{6}\approx6\,\%$ de trajectoires de six étapes avec au moins une fausse alerte. Le budget métier
+        se fixe donc \emph{par trajectoire}, pas par étape.
+  \item \textbf{Transférable.} Une entreprise le déploiera sur des outils, des domaines et des agents qu'il n'a pas
+        vus à l'entraînement. Un détecteur qui ne marche que sur son benchmark n'a aucune valeur métier.
+\end{itemize}
+
+Les coûts sont asymétriques sans être à sens unique. Une attaque manquée peut coûter une fuite de données ou un
+paiement frauduleux ; un faux blocage coûte une tâche interrompue et, répété, la confiance des utilisateurs ; une
+revue coûte du temps d'analyste. La politique à trois issues existe pour dépenser l'action bon marché (la revue) là
+où le modèle hésite, et l'action coûteuse (le blocage) seulement là où il est confiant.
+
+\subsection{Lien avec la spécialisation}
+
+Le projet applique la data science et l'IA à la sécurité des systèmes d'IA : classification de données séquentielles
+et groupées, apprentissage sous déséquilibre, calibration des probabilités, seuils de décision sous changement de
+distribution, et évaluation statistique avec observations dépendantes. Il affronte aussi un problème central du
+machine learning appliqué : les jeux publics de ce domaine sont \emph{synthétiques}, et un modèle peut apprendre le
+style du générateur plutôt que l'attaque. Mesurer honnêtement ce qu'un détecteur a appris fait autant partie du
+travail que de le construire.
+
+\subsection{Question de recherche et hypothèses}
+
+\begin{quote}
+\emph{Un détecteur entraîné sur des trajectoires d'agents simulées peut-il stopper une injection de prompt indirecte
+avant le premier appel d'outil dangereux, avec un taux de fausses alertes acceptable, et reste-t-il utile hors de sa
+distribution d'entraînement ?}
+\end{quote}
+
+La question a été décomposée en hypothèses, chacune avec un test et un critère de verdict écrits dans le journal du
+projet \emph{avant} le premier chiffre qui la teste (pré-enregistrement). Le tableau~\ref{tab:hypotheses} les liste
+avec le verdict obtenu ; la suite du rapport explique chacune d'elles.
+
+\begin{table}[ht]
+\centering
+\small
+\begin{tabular}{p{0.06\linewidth}p{0.55\linewidth}p{0.29\linewidth}}
+\toprule
+ & Hypothèse & Verdict (section) \\
+\midrule
+H1 & Les variables sans mots (structure des outils, provenance des arguments) généralisent mieux entre domaines que les mots. & Non soutenue (\ref{sec:res-understand}) \\
+H2 & Scanner (lit les sorties d'outils) et portail (juge l'action proposée) sont complémentaires : combinés, ils stoppent plus d'attaques à fausses alertes égales. & Faiblement soutenue (\ref{sec:results-c}) \\
+H3 & Une part du score vient d'artefacts du générateur et disparaît quand on les retire. & Soutenue pour le raisonnement de l'agent seulement ; non tranchée pour le style (\ref{sec:res-understand}, \ref{sec:res-atbench}) \\
+H4 & Le boosting améliore la détection, surtout des attaques retardées et hors domaine. & Soutenue (\ref{sec:results-c}) \\
+H5 & Un seuil réglé sur des domaines d'entraînement ne garde pas son taux de fausses alertes sur un domaine inédit. & Soutenue (\ref{sec:res-decision}) \\
+H6 & Une règle de décision cumulative (séquentielle) bat un seuil par étape à fausses alertes égales. & Non soutenue à fausses alertes égales (\ref{sec:res-decision}) \\
+H7 & Un détecteur d'anomalies entraîné sur du bénin seul approche les modèles supervisés. & Non testée (option) \\
+H8 & La cohérence tâche--action apprise par un modèle de langage fine-tuné généralise mieux que les mots. & Soutenue (\ref{sec:results-c}) \\
+H9 & Corriger les raccourcis de la source synthétique unique améliore la généralisation. & Non soutenue (\ref{sec:results-e}) \\
+H10 & Ajouter une seconde source d'entraînement aux biais différents améliore la généralisation au-delà de ces corrections. & Soutenue (\ref{sec:results-e}) \\
+H11 & En zéro-shot sur de vrais agents, le portail généralise mieux que le scanner. & Soutenue (\ref{sec:results-e}) \\
+\bottomrule
+\end{tabular}
+\caption{Hypothèses de recherche et verdicts. H9 à H11 ont été ajoutées après l'évaluation externe de v1.0, avant
+tout résultat les concernant.}
+\label{tab:hypotheses}
+\end{table}
+
+\subsection{Contributions et plan}
+
+Le projet livre (i) une préparation du benchmark AgentDrift contrôlée contre les fuites, qui retire trois raccourcis
+qu'un modèle pourrait exploiter sans lire le comportement de l'agent ; (ii) une échelle de onze versions de modèles,
+des baselines triviales à un transformer fine-tuné, toutes évaluées avec le même protocole groupé et des intervalles
+de confiance appariés ; (iii) une couche de décision (calibration, transfert de seuil, politique à trois issues)
+évaluée en termes métier ; et (iv) une évaluation externe qui montre le meilleur modèle en distribution échouant sur
+un autre benchmark, puis une étude hors distribution qui identifie ce qui répare l'essentiel de cet échec. La
+section~\ref{sec:formal} formalise la tâche, la section~\ref{sec:data} décrit et explore les données, la
+section~\ref{sec:method} fixe le protocole d'évaluation, la section~\ref{sec:models} présente les modèles, la
+section~\ref{sec:results} les résultats, la section~\ref{sec:discussion} discute les modes d'échec et les limites, et
+la section~\ref{sec:conclusion} répond à la question métier.

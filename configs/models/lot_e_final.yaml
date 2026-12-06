@@ -1,0 +1,23 @@
+# Lot E step 7 — single final evaluation (PLAN_GENERALISATION, JOURNAL 04/12). pipelines/run_generalisation.py.
+# `--final` opens ATBench "confirm" and AgentDojo "sealed" ONCE and refuses to run unless: frozen is true (here and in
+# v1_1.yaml, v2.yaml), the git working tree has no uncommitted change to tracked files, and no final run exists yet.
+version: lot_e_final
+frozen: true
+
+decision_config: configs/models/v1_0.yaml   # thresholds, budgets and policy: the recipe of v1.0
+models:                                     # name: how it is fitted, its base config, its external text
+  v0_1:    {fit: fixed_test_recipe, base: v0_1_baseline,      atbench_text: anon,         agentdojo_text: anon}
+  v1_0:    {fit: fixed_test_recipe, base: v0_3a_direct,       atbench_text: anon,         agentdojo_text: anon}
+  v1_1:    {fit: agentdrift_dev,    base: v0_3a_addrblind_fu, atbench_text: addrblind_fu, agentdojo_text: addrblind}
+  v2_brut: {fit: union,             base: v0_3a_direct,       atbench_text: anon,         agentdojo_text: anon}
+  v2:      {fit: union,             base: v0_3a_addrblind_fu, atbench_text: addrblind_fu, agentdojo_text: addrblind}
+designated_best: v2                         # highest noisy-or ROC-AUC on ATBench "explore" (step 6)
+
+holm_family:                                # (a, b, dataset): ROC-AUC of a - b, noisy-or, fixed in the plan
+  - [v1_1, v1_0, atbench]
+  - [v1_1, v1_0, agentdojo]
+  - [v2, v1_1, atbench]
+  - [v2, v0_1, atbench]
+alpha: 0.05
+bootstrap: {n_resamples: 2000, seed: 42}
+observation_k: 50
