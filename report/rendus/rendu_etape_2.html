@@ -1,7 +1,7 @@
 <!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Step 2 Report - Data preparation and baseline</title><link rel="stylesheet" href="style.css"></head><body>
 <h1>Step 2 Report - Data preparation and baseline</h1>
 <div class="sub">AgentDrift Detection · Oscar Dujardin, Bertrand Maigre, Victor Michelon, Jean-Baptiste Pasteau</div>
-<div class="repo">Repository state: tag <code>step2-rendu</code> · commit <code>9d25227</code></div>
+<div class="repo">Repository state: tag <code>step2-rendu</code> · commit <code>9d25227</code><br><span class="url">Repository: <a href="https://github.com/Victor-MICHELON/AgentDrift_DetectionSystem">https://github.com/Victor-MICHELON/AgentDrift_DetectionSystem</a></span></div>
 
 <h2>1. Abstract</h2>
 <p>Our guard-rail watches an AI agent at work and must stop it before it carries out an action dictated by an instruction hidden in an e-mail or a web page. This step prepared the data and built the first detectors. The data, 12,536 simulated agent trajectories, turned out to be clean but full of shortcuts: the simulated company alone predicts whether a trajectory is attacked (F1 0.84), and the generator's writing habits reveal whether an injection will succeed. We anonymised the data, masked these habits and split it by task template, so that every score is measured on tasks the model has never seen.</p>

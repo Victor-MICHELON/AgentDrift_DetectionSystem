@@ -1,7 +1,7 @@
 <!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Step 3 Report - Model development and experiments</title><link rel="stylesheet" href="style.css"></head><body>
 <h1>Step 3 Report - Model development and experiments</h1>
 <div class="sub">AgentDrift Detection · Oscar Dujardin, Bertrand Maigre, Victor Michelon, Jean-Baptiste Pasteau</div>
-<div class="repo">Repository state: tag <code>step3-rendu</code> · commit <code>e62187b</code></div>
+<div class="repo">Repository state: tag <code>step3-rendu</code> · commit <code>e62187b</code><br><span class="url">Repository: <a href="https://github.com/Victor-MICHELON/AgentDrift_DetectionSystem">https://github.com/Victor-MICHELON/AgentDrift_DetectionSystem</a></span></div>
 
 <h2>1. Abstract</h2>
 <p>This step looked for models that keep working on domains the guard-rail has never seen, which is where our baseline lost ground. Decision trees (LightGBM) are the clear winners: on an unseen domain they reach 0.96 to 0.97 PR-AUC against 0.93 for the baseline. The gain is largest on the hardest attacks, those where the agent obeys several steps after reading the injection: the gate now catches 46% of them instead of 10%, at 1% false alarms. Combining the two detectors helps a little: 89.4% of attacks are stopped before the first dangerous action, against 88.5% for the best one alone, for the same number of false alarms. Our off-programme model, a fine-tuned DeBERTa, shows that judging whether an action fits the user's task transfers better than reading words (0.66 against 0.51 with the same input), but without the trajectory's history it stays behind the trees. Off-the-shelf injection detectors, by contrast, fail on agents.</p>
