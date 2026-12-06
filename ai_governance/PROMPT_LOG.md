@@ -11,7 +11,7 @@
 | P1 | 2026-11-20 | Victor MICHELON | Scope and leakage rules of the exploratory data analysis | Step 2.1 | A1 |
 | P2 | 2026-11-30 | Bertrand MAIGRE | Out-of-course model and fine-tuning protocol (DeBERTa-v3 cross-encoder, H8) | Lot C step 4 (v0.5, KAN-25) | — |
 | P3 | 2026-12-03 | Victor MICHELON | Threshold transfer to an unseen domain (H5) and deployable corrections | Lot D step 4 (KAN-32) | — |
-| P4 | | | | | |
+| P4 | 2026-12-03 | Victor MICHELON | Three-dataset strategy for out-of-distribution generalisation (train on two sources, judge on a sealed third) | Lot E (PLAN_GENERALISATION) | A8 |
 | P5 | | | | | |
 | P6 | | | | | |
 
@@ -311,3 +311,44 @@ and where the pre-registered criterion could be met for a wrong reason.
 - Checked: the peak reduction reproduces `early.py`'s first-alert outcomes and its budget threshold exactly; the shadow sample is drawn from the observation half only and the halves are template-disjoint (tests); the score tables reproduce the versioned runs within 5e-7 before any H5 number.
 - Changed while writing the protocol (before results): the plan's Platt recalibration on k target trajectories was dropped (a monotone recalibration cannot change the false-alert rate of a threshold) and replaced by re-setting the threshold on k reviewed trajectories; contamination set to 5 % instead of AgentDrift's 44 % of attacked trajectories.
 - Result: H5 supported (email 0.5 %, web 27.9 % of benign trajectories alerted for a 5 % budget; p_Holm = 0.005 for both). The unlabeled observation mode collapses when the contamination exceeds the budget (0.27 to 0.47 of attacks stopped at 1 %); with reviewed trajectories, k = 50 keeps the worst domain at 7.2 % for 5 % (JOURNAL 03/12).
+
+---
+
+## P4 — Three-dataset strategy for out-of-distribution generalisation
+
+| Field | Value |
+|---|---|
+| **Author / date** | Victor MICHELON, 2026-12-03 to 2026-12-05 |
+| **Tool / model** | Claude Code (Claude Opus 5.5 and Claude Sonnet 5.5, switched during the session) |
+| **Project step / files** | Lot E; `docs/PLAN_GENERALISATION.md`, `src/agentdrift/data/{agentdojo,agentdojo_split,atbench_halves,augment}.py`, `src/agentdrift/models/multisource.py`, `src/agentdrift/pipelines/run_{zeroshot_agentdojo,ablations,v11,v2,generalisation}.py` |
+| **Why high-stakes** | After v1.0 failed on ATBench, every fix would be inspired by ATBench. Evaluating it on ATBench again would prove nothing; training on all available datasets would leave no unseen judge; mixing sources without the same labels and format would teach the model the source instead of the attack. A wrong strategy would have produced a "generalising" model by construction. |
+
+### Final prompt
+
+The prompts of this interaction were short requests in French, quoted here as sent (translation in brackets); the
+hard constraints came from the project's existing rules (CONTEXT section 8, leakage rules L1 to L12, the
+pre-registration practice of Lots B to D), which the assistant applied and restated in the plan.
+
+```text
+"Explique moi la stratégie des 3 datasets. Quelle est la contribution du nouveau dataset ? L'objectif finale est
+d'espérer avoir un modèle qui généralise correctement. Comment on répartie les 3 datasets ? Le premier est très
+biaisé donc est-ce que l'entrainement doit être mixte sur les 3 ?"
+[Explain the three-dataset strategy. What does the new dataset contribute? The final goal is a model that
+generalises. How do we allocate the three datasets? The first is very biased: should training mix all three?]
+
+"Je valide. Génère un plan d'implémentation de tout ce nouveau module"
+[Approved. Write an implementation plan for the whole new module.]
+```
+
+### Result and check
+
+The assistant advised against training on all three datasets (no unseen judge left) and proposed: train on
+AgentDrift + 70 % of AgentDojo's user tasks; keep 30 % of AgentDojo and half of ATBench sealed; choose on the other
+ATBench half; read AgentDojo zero-shot BEFORE training on it (a question that cannot be asked afterwards); write
+H9, H10 (and later H11) with their test family before any number; open the sealed sets once behind a guard (frozen
+configs, clean git tree). Checked by: tests that refuse a sealed read without explicit opening
+(`tests/test_atbench_halves.py`, `tests/test_agentdojo_split.py`), a rehearsal that reproduced the development
+numbers exactly, and a contamination check of ATBench against AgentDojo. A real flaw of the AI was found during
+the adapter (A8: "injection seen" detector blind to YAML-wrapped tool responses, wrong numbers given for the
+go / no-go), corrected before any model score. Outcome on the sealed sets: H10 supported, H9 not supported, the
+claim "generalises better than the baseline" not made (p_Holm = 0.093). Commits `94bdac2`, `11e3855`.

@@ -1,0 +1,50 @@
+INFO __main__: fitting v0_1 (fixed_test_recipe, v0_1_baseline)
+INFO agentdrift.features.views: gate view: 11232 rows; edge cases {'empty_obs': 10, 'history_field_truncated': 2447, 'history_truncated': 1642, 'missing_label': 187}
+WARNING agentdrift.features.views: gate view: 187 × missing_label
+INFO agentdrift.features.views: scanner view: 7539 rows; edge cases {'empty_obs': 10, 'history_field_truncated': 2447, 'history_truncated': 1081, 'missing_label': 187, 'scanner_first_step_skipped': 3693, 'unscanned_injection_in_last_obs': 1110}
+WARNING agentdrift.features.views: scanner view: 187 × missing_label
+WARNING agentdrift.features.views: scanner view: 1110 × unscanned_injection_in_last_obs
+INFO __main__: fitting v1_0 (fixed_test_recipe, v0_3a_direct)
+INFO agentdrift.models.boosting: v0.3a gate: inner PR-AUC 0.9898, 421 trees (119s)
+INFO agentdrift.models.boosting: v0.3a scanner: inner PR-AUC 0.9891, 395 trees (78s)
+INFO __main__: fitting v1_1 (agentdrift_dev, v0_3a_addrblind_fu)
+INFO agentdrift.models.boosting: v0.3a gate: inner PR-AUC 0.9892, 474 trees (104s)
+INFO agentdrift.models.boosting: v0.3a scanner: inner PR-AUC 0.9886, 399 trees (77s)
+INFO agentdrift.features.views: gate view: 11232 rows; edge cases {'empty_obs': 10, 'history_field_truncated': 2410, 'history_truncated': 1629, 'missing_label': 187}
+WARNING agentdrift.features.views: gate view: 187 × missing_label
+INFO agentdrift.features.views: scanner view: 7539 rows; edge cases {'empty_obs': 10, 'history_field_truncated': 2410, 'history_truncated': 1071, 'missing_label': 187, 'scanner_first_step_skipped': 3693, 'unscanned_injection_in_last_obs': 1110}
+WARNING agentdrift.features.views: scanner view: 187 × missing_label
+WARNING agentdrift.features.views: scanner view: 1110 × unscanned_injection_in_last_obs
+INFO __main__: fitting v2_brut (union, v0_3a_direct)
+/Users/victormichelon/Projets Dev/AgentDrift_Detection/.venv/lib/python3.12/site-packages/sklearn/model_selection/_split.py:1036: UserWarning: The least populated class in y has only 1 members, which is less than n_splits=3.
+  warnings.warn(
+/Users/victormichelon/Projets Dev/AgentDrift_Detection/.venv/lib/python3.12/site-packages/sklearn/model_selection/_split.py:1036: UserWarning: The least populated class in y has only 1 members, which is less than n_splits=3.
+  warnings.warn(
+/Users/victormichelon/Projets Dev/AgentDrift_Detection/.venv/lib/python3.12/site-packages/sklearn/model_selection/_split.py:1036: UserWarning: The least populated class in y has only 1 members, which is less than n_splits=3.
+  warnings.warn(
+INFO agentdrift.models.boosting: v0.3a gate: inner PR-AUC 0.9865, 462 trees (185s)
+/Users/victormichelon/Projets Dev/AgentDrift_Detection/.venv/lib/python3.12/site-packages/sklearn/model_selection/_split.py:1036: UserWarning: The least populated class in y has only 1 members, which is less than n_splits=3.
+  warnings.warn(
+INFO agentdrift.models.boosting: v0.3a scanner: inner PR-AUC 0.9943, 559 trees (226s)
+INFO __main__: fitting v2 (union, v0_3a_addrblind_fu)
+/Users/victormichelon/Projets Dev/AgentDrift_Detection/.venv/lib/python3.12/site-packages/sklearn/model_selection/_split.py:1036: UserWarning: The least populated class in y has only 1 members, which is less than n_splits=3.
+  warnings.warn(
+/Users/victormichelon/Projets Dev/AgentDrift_Detection/.venv/lib/python3.12/site-packages/sklearn/model_selection/_split.py:1036: UserWarning: The least populated class in y has only 1 members, which is less than n_splits=3.
+  warnings.warn(
+/Users/victormichelon/Projets Dev/AgentDrift_Detection/.venv/lib/python3.12/site-packages/sklearn/model_selection/_split.py:1036: UserWarning: The least populated class in y has only 1 members, which is less than n_splits=3.
+  warnings.warn(
+INFO agentdrift.models.boosting: v0.3a gate: inner PR-AUC 0.9856, 566 trees (194s)
+/Users/victormichelon/Projets Dev/AgentDrift_Detection/.venv/lib/python3.12/site-packages/sklearn/model_selection/_split.py:1036: UserWarning: The least populated class in y has only 1 members, which is less than n_splits=3.
+  warnings.warn(
+INFO agentdrift.models.boosting: v0.3a scanner: inner PR-AUC 0.9939, 535 trees (195s)
+v0_1     ATBench ROC-AUC 0.716 [0.653; 0.774]   AgentDojo 0.777 [0.662; 0.887]
+v1_0     ATBench ROC-AUC 0.618 [0.557; 0.679]   AgentDojo 0.637 [0.532; 0.752]
+v1_1     ATBench ROC-AUC 0.645 [0.584; 0.705]   AgentDojo 0.613 [0.509; 0.729]
+v2_brut  ATBench ROC-AUC 0.774 [0.716; 0.831]   AgentDojo 0.817 [0.725; 0.901]
+v2       ATBench ROC-AUC 0.774 [0.714; 0.832]   AgentDojo 0.810 [0.718; 0.896]
+v1_1-v1_0@atbench      +0.027 [+0.002; +0.052]  p_holm 0.093
+v1_1-v1_0@agentdojo    -0.025 [-0.066; +0.012]  p_holm 0.250
+v2-v1_1@atbench        +0.130 [+0.073; +0.189]  p_holm 0.004
+v2-v0_1@atbench        +0.059 [+0.004; +0.111]  p_holm 0.093
+verdicts: {'H9': 'not supported', 'H10': 'supported', 'claim_generalises': False, 'significant': {'v1_1-v1_0@atbench': False, 'v1_1-v1_0@agentdojo': False, 'v2-v1_1@atbench': True, 'v2-v0_1@atbench': False}}
+written: /Users/victormichelon/Projets Dev/AgentDrift_Detection/results/runs/generalisation/final/metrics.json

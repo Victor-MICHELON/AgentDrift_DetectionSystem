@@ -57,7 +57,7 @@ Le découpage d'AgentDojo se fait **par (suite, tâche utilisateur)** : les 7 at
 | **4** | Ablations des blocs de v0.3a (raccourci des adresses) | — | à créer | ✅ fait (04/12) : **aucun bloc impliqué** ; le raccourci est dans le texte, pas dans les blocs |
 | **5** | v1.1 : correctifs par principe (anonymisation sans monde, relances, blocs) | **v1.1** | à créer | ✅ fait (04/12) : **v1.1 = adresses aveugles + relances** ; fausses alertes ATBench 43 % → 13 %, classement +0,02 (n.s.) ; relances non corrigées |
 | **6** | v2 : entraînement sur deux sources, harmonisé | **v2** | à créer | ✅ fait (04/12) : ATBench « explore » 0,635 → **0,820** (v2), 0,798 (v2-brut) ; désigné pour l'étape 7 |
-| **7** | Évaluation finale **unique** (ATBench « confirm » + AgentDojo « sealed ») | — | à créer | — |
+| **7** | Évaluation finale **unique** (ATBench « confirm » + AgentDojo « sealed ») | — | à créer | ✅ fait (05/12) : **H10 soutenue** (+0,130), **H9 non soutenue**, « généralise » **non affirmé** (v2 − v0.1 +0,059, p_Holm 0,093) |
 | **8** | Synthèse, rapport, gouvernance | — | à créer | — |
 
 **Ordre :** 0 → 1 → 2 → 3 → {4, 5} → 6 → 7 → 8. L'étape 3 est **prioritaire** : une fois AgentDojo utilisé pour entraîner, la question « AgentDrift seul généralise-t-il à de vrais agents ? » ne peut plus être posée proprement. L'étape 4 peut tourner pendant l'étape 1 (calcul long, aucune dépendance).
