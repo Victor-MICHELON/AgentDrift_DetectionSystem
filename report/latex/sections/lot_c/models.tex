@@ -14,7 +14,7 @@ and deepset \texttt{deberta-v3-base-injection}. Only the alert threshold is set,
 \end{sloppypar}
 
 \paragraph{v0.3, gradient boosting (H4).} \emph{v0.3a} fits LightGBM~\citep{ke2017lightgbm} directly on the
-TF-IDF text block (20{,}000 terms kept by $\chi^2$ inside each fold) and the word-free blocks of Lot B kept by
+TF-IDF text block (20{,}000 terms kept by $\chi^2$ inside each fold) and the word-free blocks (Section~\ref{sec:models}) kept by
 H1 for each view (gate: structure, provenance of the arguments and injection cues; scanner: injection cues). Its
 parameters were fixed before any result (learning rate 0.05, 31 leaves, at least 20 rows per leaf, feature fraction
 0.5); the number of trees is chosen by early stopping on the inner splits.

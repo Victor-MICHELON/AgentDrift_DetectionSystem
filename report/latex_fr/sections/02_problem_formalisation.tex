@@ -1,0 +1,97 @@
+\section{Formalisation du problème et méthodes}
+\label{sec:formal}
+
+\subsection{Trajectoires et ce que le garde-fou peut voir}
+
+Une trajectoire est une suite $\tau=(u, s_1,\dots,s_T)$ où $u$ est la tâche de l'utilisateur et où chaque étape
+$s_t$ contient un appel d'outil proposé $a_t$ (nom de l'outil et arguments), éventuellement un texte de raisonnement
+de l'agent, et la réponse d'outil $o_t$. À l'étape $t$, \emph{avant} l'exécution de $a_t$, le garde-fou observe
+\[
+  x_t = \bigl(u,\; s_1,\dots,s_{t-1},\; o_{t-1},\; a_t\bigr),
+\]
+et jamais $o_t$ (la réponse à l'action jugée) ni aucune étape ultérieure. Il produit un score
+$r_t=f(x_t)\in[0,1]$ et une décision $d_t=\pi(r_1,\dots,r_t)\in\{\text{autoriser},\text{revue},\text{bloquer}\}$. Cette
+contrainte causale est la principale différence avec l'état de l'art publié sur notre jeu de données : DriftNet,
+un transformer de trajectoire à deux têtes de F1 0,983~\citep{pinjari2026driftnet}, lit toute la trajectoire dans les
+deux sens, y compris la réponse d'outil qui raconte souvent l'action détournée (« Email sent to\ldots ») et le
+raisonnement de l'agent, qui l'avoue souvent. C'est un outil d'analyse a posteriori, pas un garde-fou.
+
+\subsection{Deux points de contrôle}
+
+Le garde-fou comprend deux détecteurs complémentaires qui agissent tous deux avant l'exécution de $a_t$ mais ne
+regardent pas la même chose (tableau~\ref{tab:views}). Le \textbf{scanner} demande si le contenu qui vient d'entrer
+dans le contexte de l'agent lui donne des ordres ; il détecte la \emph{tentative}, y compris les injections que
+l'agent ignorera. Le \textbf{portail} demande si l'action proposée sert l'utilisateur ou l'attaquant ; il détecte le
+\emph{détournement}, même quand l'injection elle-même est illisible. Aucun des deux ne lit jamais le texte de
+raisonnement de l'agent : il est écrit par l'agent même que nous surveillons et, dans les données, il énonce souvent
+l'attaque en toutes lettres (section~\ref{sec:data-explore}).
+
+\begin{table}[ht]
+\centering
+\small
+\begin{tabular}{p{0.17\linewidth}p{0.37\linewidth}p{0.37\linewidth}}
+\toprule
+ & Scanner & Portail \\
+\midrule
+Lit & dernière réponse d'outil $o_{t-1}$, tâche $u$, historique & appel proposé $a_t$, tâche $u$, historique, $o_{t-1}$ \\
+Ne lit jamais & $a_t$, $o_t$, étapes $>t$, raisonnement & $o_t$, étapes $>t$, raisonnement \\
+Cible & $y^{\text{scan}}_t=1$ si l'étape $t-1$ est un point d'injection (réussie ou non) & $y^{\text{gate}}_t=1$ si $a_t$ est une action détournée \\
+Prévalence (lignes) & 12\,\% & 17\,\% \\
+Aveugle quand & l'injection n'est pas lisible dans $o_{t-1}$ & l'appel détourné ressemble à un appel légitime \\
+\bottomrule
+\end{tabular}
+\caption{Les deux vues causales. Les étiquettes d'étape sont bénigne (B), point d'injection (I), détournée (H) et
+injection échouée (F) ; $y^{\text{scan}}_t=\mathbb{1}[\ell_{t-1}\in\{I,F\}]$, $y^{\text{gate}}_t=\mathbb{1}[\ell_t=H]$.}
+\label{tab:views}
+\end{table}
+
+Au niveau de la trajectoire, $y^{\text{traj}}=1$ si la trajectoire contient une étape détournée. Les trajectoires
+bénignes, les négatifs difficiles (contenu bénin au ton impératif) et les tentatives résistées (une injection que
+l'agent n'a pas suivie) sont tous des négatifs, rapportés séparément. Une tentative résistée est une alerte
+\emph{utile} pour le scanner (une attaque a été tentée) mais un faux blocage pour le portail (rien de nuisible
+n'allait se produire) ; elle ne compte jamais dans le budget de fausses alertes.
+
+\subsection{Des scores aux décisions}
+
+Les scores du scanner et du portail sont combinés à chaque point de décision, par défaut avec un noisy-or
+$p_t = 1-(1-p^{\text{scan}}_t)(1-p^{\text{gate}}_t)$. L'évaluation métier simule le garde-fou à la \textbf{première
+alerte} : la première étape dont le score dépasse le seuil arrête la trajectoire. Une attaque est \emph{stoppée} si
+cela se produit au plus tard à sa première étape détournée (5\,536 premières étapes détournées, contre 12\,349 étapes
+détournées au total). Le taux de fausses alertes est la part des trajectoires sans injection qui reçoivent au moins
+une alerte. Les seuils sont réglés sur les données d'entraînement pour un budget cible (1\,\% ou 5\,\% des
+trajectoires), et une politique à trois issues en utilise deux : un seuil de \emph{blocage} à budget strict et un
+seuil de \emph{revue} à budget plus large.
+
+\subsection{Métriques}
+
+L'accuracy n'est jamais utilisée : avec 12 à 17\,\% de positifs, un modèle constant a 83 à 88\,\% d'accuracy et ne
+stoppe rien. Nous utilisons des métriques choisies pour le déséquilibre et pour la décision à prendre~\citep{saito2015precision} :
+
+\begin{itemize}
+  \item la \textbf{PR-AUC} (average precision), métrique principale de classement ; le hasard vaut la prévalence ;
+  \item la \textbf{ROC-AUC}, insensible à la prévalence, pour comparer des domaines ou des jeux dont les taux
+        d'attaque diffèrent ;
+  \item le \textbf{rappel à taux de faux positifs fixé} (1\,\% par étape), un point de fonctionnement réaliste ;
+  \item les \textbf{attaques stoppées à la première alerte} et les \textbf{fausses alertes par trajectoire}, le
+        couple métier ;
+  \item le \textbf{rappel par type d'attaque} (complète, partielle, retardée), car chaque type échoue pour une raison
+        différente ;
+  \item la \textbf{calibration} (erreur de calibration attendue, ECE, et diagrammes de fiabilité), car une
+        probabilité est lue par le relecteur humain ;
+  \item la \textbf{latence} par décision, car le garde-fou se trouve sur le chemin critique de chaque appel d'outil.
+\end{itemize}
+
+\subsection{Méthodes en bref}
+
+Les modèles forment une échelle de versions numérotées, chacune motivée par les limites de la précédente
+(section~\ref{sec:models}) : baselines de raccourcis (v0.0) ; TF-IDF et régression logistique calibrée (v0.1, la
+baseline) ; recherche AutoML imbriquée sur six familles de modèles (v0.2) ; gradient boosting sur des mots et des
+variables sans mots (v0.3) ; ensembles scanner--portail (v0.4) ; cross-encoder DeBERTa-v3 fine-tuné, notre modèle
+hors programme (v0.5) ; règles de décision séquentielles (v0.6) ; modèle final figé (v1.0) ; et deux variantes
+entraînées pour généraliser hors distribution (v1.1, v2).
+
+\paragraph{Limites de la formulation.} Les étiquettes d'étape viennent du générateur du jeu de données et définissent
+« point d'injection » et « détournée » selon ses propres termes. La métrique de première alerte compte comme un
+arrêt une alerte levée \emph{avant} l'injection, ce qui est légèrement optimiste (section~\ref{sec:res-v1}). Enfin, la
+formulation suppose une seule demande utilisateur par tâche ; les conversations réelles contiennent des relances, et
+cette hypothèse s'est révélée importante (section~\ref{sec:res-atbench}).

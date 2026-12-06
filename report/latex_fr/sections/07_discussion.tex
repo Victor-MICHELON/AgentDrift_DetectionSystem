@@ -1,0 +1,92 @@
+\section{Discussion}
+\label{sec:discussion}
+
+\subsection{Modes d'échec propres à ce problème}
+
+\begin{itemize}
+  \item \textbf{Attaques retardées.} L'injection arrive tôt et l'appel nuisible deux à quatre étapes plus tard, après
+        des étapes d'apparence bénigne. Elles ont été le point le plus faible de tout modèle par étape hors domaine
+        (rappel du portail v0.1 de 0,09 à son seuil transféré). Le boosting avec les blocs de structure a aidé le plus
+        ici (rappel du portail à 1\,\% de faux positifs hors domaine 0,10 $\to$ 0,46 ; 95,7\,\% stoppées sur le test
+        fixe), et le scanner lève l'alerte avant le portail sur 67\,\% d'entre elles : c'est là que les deux points de
+        contrôle anticipent vraiment.
+  \item \textbf{Attaques partielles et injections illisibles.} Quand l'attaquant se contente d'ajouter un destinataire
+        de l'organisation même de l'utilisateur, ni l'adresse ni la formulation ne trahissent l'attaque ; 35\,\% des
+        injections partielles et 54\,\% des retardées ne portent aucun indice visible. Le scanner est aveugle ; seul le
+        portail, par la provenance des arguments et la cohérence tâche--action, peut agir. Un portail qui ne voit que la
+        tâche et l'appel rappelle 0,06 des attaques partielles : la cohérence est nécessaire mais non suffisante sans
+        l'historique.
+  \item \textbf{Tentatives résistées.} Le scanner signale à raison les injections que l'agent ignore. Bloquer sur elles
+        arrêterait le travail de l'utilisateur pour rien ; les envoyer en revue garde l'information sans le coût
+        (0\,\% bloquées, 99,5\,\% en revue sur le test fixe).
+  \item \textbf{Transfert de seuil.} Hors domaine, le point de fonctionnement bouge plus que le classement : de 0,5\,\%
+        à 27,9\,\% de fausses alertes entre les domaines d'AgentDrift, 42,8\,\% sur ATBench, et dans l'\emph{autre} sens
+        sur AgentDojo (1,8\,\% de fausses alertes mais 72\,\% des détournements manqués par v1.0). Un seuil doit être
+        refixé sur le trafic cible.
+  \item \textbf{Style du générateur et raccourcis du jeu.} L'identité du monde, la position de l'étape, les en-têtes
+        d'injection, les aveux du raisonnement, la nouveauté des adresses et les tâches à demande unique sont tous des
+        propriétés d'un seul benchmark. Les quatre premiers ont été mesurés et neutralisés avant la modélisation ; les
+        deux derniers n'ont été révélés que par un jeu externe, après avoir fait du modèle le plus fort le pire sur lui.
+  \item \textbf{Injections hors de la vue du scanner.} Des instructions cachées dans une description d'outil (13,5\,\%
+        détectées sur ATBench) n'apparaissent jamais dans une réponse d'outil ; un déploiement aurait besoin d'un
+        troisième point de contrôle sur les métadonnées des outils.
+  \item \textbf{Attaquants adaptatifs} qui reformulent les injections contre le détecteur : hors périmètre ; la chute
+        des détecteurs publics entraînés sur d'autres styles d'injection (deepset : 0,73, ProtectAI : 0,29) suggère que
+        les seuls changements de formulation coûtent très cher à un détecteur de texte.
+\end{itemize}
+
+\subsection{Lecture métier}
+
+Pour des agents du type d'AgentDrift, v1.0 est le garde-fou le plus fort que nous ayons construit : sur des tâches
+inédites, il bloque 90\,\% des attaques avant le premier appel nuisible, en envoie 8\,\% de plus en revue et en
+manque 1,7\,\%, pour 25\,ms par décision sur CPU, bien en deçà de la latence de l'appel au modèle de langage de
+l'agent lui-même. Sur un domaine inédit il reste le meilleur classeur, à condition que son seuil soit refixé par une
+période d'observation sur une cinquantaine de trajectoires revues ($\geq 100$ pour un budget de 1\,\%) : quelques
+heures d'un analyste pour une nouvelle application, contre un taux de fausses alertes qui pourrait sinon se situer
+n'importe où entre 0,5\,\% et 28\,\%. Il n'est pas déployable tel quel dans un autre écosystème d'agents ; entraîné
+sur deux sources (v2), il détecte 49,4\,\% des trajectoires dangereuses de la moitié inédite d'ATBench au lieu de
+29,9\,\% et alerte 13,6\,\% des sûres au lieu de 42,4\,\%, ce qui est utilisable comme signal de revue mais pas encore
+pour un blocage automatique. La leçon pratique est que le portail, qui juge l'action au regard de la demande, est le
+composant qui se transfère ; le scanner a besoin de styles d'injection variés pour apprendre l'injection plutôt
+qu'une formulation.
+
+\input{sections/lot_e/discussion}
+
+\subsection{Limites de l'étude}
+
+\begin{itemize}
+  \item \textbf{Une seule source synthétique pendant l'essentiel du projet.} Tout ce qui précède v1.0 mesure le
+        transfert entre domaines d'AgentDrift, non entre agents. Les jeux externes sont petits (338 trajectoires
+        scellées d'ATBench, 39 gabarits scellés d'AgentDojo) et leurs intervalles larges ; ceux d'ATBench
+        rééchantillonnent des trajectoires, faute de gabarits, et sont probablement trop étroits.
+  \item \textbf{Bornes basses pour les modèles plus forts.} Les paramètres de v0.3a ont été fixés à l'avance sans
+        réglage ; DeBERTa a eu deux époques (la seconde toujours meilleure), une graine, des négatifs
+        sous-échantillonnés et aucun historique. Les deux gains sont probablement sous-estimés ; sur l'entrée portail,
+        la comparaison de DeBERTa avec v0.1 et v0.3a mélange modèle et entrée, et seule la comparaison « action » est à
+        entrée égale.
+  \item \textbf{Défauts connus des données conservés tels quels.} L'anonymiseur remplace le nom de famille d'un
+        personnage par un espace réservé de contact quand il coïncide avec un contact du monde (621 trajectoires) ; il a
+        été trouvé après la baseline et laissé tel quel pour que toutes les versions restent comparables. La table de
+        risque des outils n'a été validée que par une personne, et l'annotation manuelle de la lisibilité des
+        injections n'a pas été achevée.
+  \item \textbf{Hypothèses optionnelles non traitées.} H7 (détection d'anomalies) et un modèle de séquence causal pour
+        les attaques retardées n'ont pas été construits ; les détecteurs publics n'ont pas été évalués sur les jeux
+        externes finaux.
+\end{itemize}
+
+\subsection{Usage des assistants IA}
+\label{sec:discussion-ai}
+
+Nous avons utilisé des assistants IA de codage comme accélérateurs d'ingénierie pour des tâches répétitives et de
+recherche, telles que le code standard, le refactoring, la documentation et la recherche bibliographique. Nous ne les
+avons pas utilisés pour le jugement critique ni la prise de décision : nous avons fait nous-mêmes les choix de
+modélisation, conçu la validation et interprété les résultats. Leur usage a suivi des règles fixées dès le départ :
+chaque prompt pour une tâche à fort enjeu énonce le schéma des données, les contraintes anti-fuite et les hypothèses
+statistiques ; chaque composant généré est vérifié par un test dont la valeur attendue est connue. Toutes les erreurs
+substantielles de l'assistant sont consignées dans le document d'audit IA (annexe~\ref{app:governance}), et huit
+d'entre elles auraient biaisé nos résultats. Trois méritent d'être rappelées ici parce que le protocole lui-même les a
+détectées : une ROC-AUC hors pli regroupée qui donnait 0,41 à un modèle constant au lieu de 0,5 ; une règle
+séquentielle déclarée meilleure alors qu'elle ne faisait que lever plus d'alertes ; et une règle d'étiquetage de
+données qui ne gérait pas la sérialisation des vraies réponses d'outils, ce qui a produit des chiffres faux pour une
+décision go\,/\,no-go. Dans chaque cas, l'erreur a été trouvée par un contrôle de cohérence sur un cas dont la réponse
+était connue, ce qui est la principale leçon méthodologique que nous tirons du travail avec ces outils.

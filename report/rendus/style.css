@@ -1,0 +1,19 @@
+@page { size: A4; margin: 20mm 20mm 18mm; }
+body { font-family: "Charter", "Georgia", serif; font-size: 10.5pt; line-height: 1.45; color: #111; }
+h1 { color: #1f4e8c; font-size: 18pt; font-weight: 600; margin: 0 0 4pt; }
+.sub { font-size: 9.5pt; color: #444; margin-bottom: 6pt; }
+.repo { font-size: 10.5pt; font-weight: 600; margin-bottom: 14pt; padding: 4pt 0; border-top: 1px solid #111; border-bottom: 1px solid #111; }
+.repo code { font-size: 10pt; }
+h2 { color: #1f4e8c; font-size: 12.5pt; font-weight: 600; margin: 15pt 0 4pt; break-after: avoid; }
+p { margin: 0 0 6pt; }
+ul { margin: 0 0 6pt 15pt; padding: 0; } li { margin: 0 0 2pt; }
+table { border-collapse: collapse; width: 100%; margin: 6pt 0 8pt; font-size: 9.4pt; line-height: 1.35; break-inside: avoid; }
+thead th { border-top: 1px solid #111; border-bottom: 1px solid #111; font-weight: 600; text-align: left; }
+tbody tr:last-child td { border-bottom: 1px solid #111; }
+th, td { padding: 3pt 6pt; vertical-align: top; }
+td.n, th.n { text-align: right; white-space: nowrap; }
+figure { margin: 6pt 0 8pt; break-inside: avoid; }
+img { display: block; max-width: 100%; margin: 0 auto; }
+figcaption { font-size: 9pt; color: #444; text-align: center; margin-top: 3pt; }
+code { font-family: Menlo, monospace; font-size: 8.6pt; white-space: nowrap; }
+.repro { font-size: 9pt; color: #444; margin-top: 10pt; }

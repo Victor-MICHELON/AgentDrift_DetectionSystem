@@ -1,0 +1,32 @@
+\section{Conclusion}
+\label{sec:conclusion}
+
+We asked whether a detector trained on simulated agent trajectories can stop an indirect prompt injection before the
+first dangerous tool call, at an acceptable false-alert rate, and remain useful outside its training distribution.
+The answer has three parts.
+
+\paragraph{Yes, within the distribution it was trained on.} A guardrail with two checkpoints, a scanner on tool
+responses and a gate on proposed actions, built from gradient boosting on words and word-free features and combined
+by noisy-or, stops 98.3\,\% of attacks on unseen tasks before the first hijacked action and blocks 90\,\% of them
+outright, against 95.2\,\% stopped by a well-controlled logistic baseline. The gain holds at equal false alerts and is
+largest on delayed attacks. Reaching this honestly required removing three shortcuts that would have let a model
+score well without reading the agent (world identity, step position, reasoning text), grouping every split by task
+template, and comparing models with paired, template-level intervals.
+
+\paragraph{The operating point, not only the ranking, must be managed.} A threshold set on known domains does not
+keep its false-alert rate on a new one, in either direction. An observation period on about fifty reviewed
+trajectories of the new application restores the budget, and blocking should rest on the gate alone, with the
+combined score used for review. Accumulating evidence along the trajectory brings nothing on trajectories this
+short.
+
+\paragraph{Not yet across agent ecosystems.} The best model on the benchmark was worse than the baseline on an
+external one, because it had learned the benchmark's regularities more thoroughly. Correcting those shortcuts one by
+one did not fix it; training on a second source with different biases did, raising the ROC-AUC on a sealed external
+set from 0.645 to 0.774. The resulting model is the best we measured, but its lead over the simple baseline (+0.059)
+does not survive the correction for multiple tests, and we do not claim that it generalises better.
+
+\paragraph{Future work.} The next steps follow from these limits: more diverse training sources, with real labelled
+follow-up requests, to test whether diversity rather than one particular dataset drives the gain; feeding the
+fine-tuned cross-encoder's task--action coherence to the boosted model as one more block, with the trajectory
+history; a checkpoint on tool descriptions; robustness against adaptive attackers who rephrase injections; and a
+deployment in observation mode on real traffic, which is the only way to measure the false-alert rate that matters.

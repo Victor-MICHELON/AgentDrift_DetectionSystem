@@ -1,0 +1,35 @@
+\section{Conclusion}
+\label{sec:conclusion}
+
+Nous demandions si un détecteur entraîné sur des trajectoires d'agents simulées peut stopper une injection de prompt
+indirecte avant le premier appel d'outil dangereux, avec un taux de fausses alertes acceptable, et rester utile hors
+de sa distribution d'entraînement. La réponse comporte trois parties.
+
+\paragraph{Oui, dans la distribution sur laquelle il a été entraîné.} Un garde-fou à deux points de contrôle, un
+scanner sur les réponses d'outils et un portail sur les actions proposées, construit à partir de gradient boosting sur
+des mots et des variables sans mots et combiné par noisy-or, stoppe 98,3\,\% des attaques sur des tâches inédites avant
+la première action détournée et en bloque 90\,\% d'emblée, contre 95,2\,\% stoppées par une baseline logistique bien
+contrôlée. Le gain tient à fausses alertes égales et il est le plus fort sur les attaques retardées. Y parvenir
+honnêtement a demandé de retirer trois raccourcis qui auraient laissé un modèle bien scorer sans lire l'agent
+(identité du monde, position de l'étape, texte de raisonnement), de grouper chaque découpage par gabarit de tâche, et
+de comparer les modèles avec des intervalles appariés au niveau du gabarit.
+
+\paragraph{Le point de fonctionnement, pas seulement le classement, doit être piloté.} Un seuil réglé sur des
+domaines connus ne garde pas son taux de fausses alertes sur un nouveau, dans un sens comme dans l'autre. Une période
+d'observation sur une cinquantaine de trajectoires revues de la nouvelle application rétablit le budget, et le
+blocage doit reposer sur le portail seul, le score combiné servant à la revue. Accumuler des indices le long de la
+trajectoire n'apporte rien sur des trajectoires aussi courtes.
+
+\paragraph{Pas encore entre écosystèmes d'agents.} Le meilleur modèle sur le benchmark était pire que la baseline sur
+un benchmark externe, parce qu'il avait appris plus complètement les régularités du premier. Corriger ces raccourcis
+un à un n'a pas suffi ; entraîner sur une seconde source aux biais différents a réglé le problème, faisant passer la
+ROC-AUC sur un jeu externe scellé de 0,645 à 0,774. Le modèle obtenu est le meilleur que nous ayons mesuré, mais son
+avance sur la baseline simple (+0,059) ne survit pas à la correction pour tests multiples, et nous ne prétendons pas
+qu'il généralise mieux.
+
+\paragraph{Travaux futurs.} Les prochaines étapes découlent de ces limites : des sources d'entraînement plus variées,
+avec de vraies relances étiquetées, pour tester si c'est la diversité plutôt qu'un jeu particulier qui explique le
+gain ; donner la cohérence tâche--action du cross-encoder fine-tuné au modèle boosté comme un bloc de plus, avec
+l'historique de la trajectoire ; un point de contrôle sur les descriptions d'outils ; la robustesse face à des
+attaquants adaptatifs qui reformulent les injections ; et un déploiement en mode observation sur du trafic réel, seul
+moyen de mesurer le taux de fausses alertes qui compte.
