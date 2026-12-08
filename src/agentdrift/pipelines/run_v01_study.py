@@ -14,7 +14,7 @@ Runs: results/runs/v0_1_study/<variant>/<view>[_lodo]/ (same layout as any versi
     reliability.csv     equal-mass reliability bins of each calibration variant (out-of-fold, pooled over folds:
                         calibration concerns the probability values, not the ranking across models)
     coefficients_<view>.csv  top 30 + / - coefficients per field, fitted on the training part of fold cv0, to READ
-Figures: results/figures/b_v01_*.png (+ PDF in report/latex/figures/).
+Figures: results/figures/b_v01_*.png (+ PDF in report/final/en/latex/figures/).
 """
 
 from __future__ import annotations

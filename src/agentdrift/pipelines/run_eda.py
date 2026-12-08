@@ -6,7 +6,7 @@
     python -m agentdrift.pipelines.run_eda --part C    # evaluation protocol + synthesis (notebooks/03_eda_protocol.ipynb)
 
 Writes results/runs/eda/ (part A), results/runs/eda_b/ (part B) and results/runs/eda_c/ (part C): metrics.json +
-the tables as CSV; figures to results/figures/ (PNG) and report/latex/figures/ (PDF). Requires
+the tables as CSV; figures to results/figures/ (PNG) and report/final/en/latex/figures/ (PDF). Requires
 `python -m agentdrift.data.load` (and `python -m agentdrift.data.anonymize` for part B,
 `python -m agentdrift.splits.grouped` for part C) first. The synthesis of part C reads the metrics.json of
 parts A and B: run them first.

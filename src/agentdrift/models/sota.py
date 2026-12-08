@@ -37,6 +37,7 @@ import pandas as pd
 from sklearn.base import BaseEstimator, ClassifierMixin
 
 from agentdrift.config import PROCESSED
+from agentdrift.models.common import as_proba
 
 log = logging.getLogger(__name__)
 
@@ -54,10 +55,15 @@ class Detector:
 
 
 DETECTORS = {
-    "protectai_v2": Detector("protectai/deberta-v3-base-prompt-injection-v2",
-                             "90c9989b1a342275dd0d1a95aad283c04e075671", "INJECTION", "apache-2.0"),
-    "deepset": Detector("deepset/deberta-v3-base-injection",
-                        "80dda00d0b0d9a03917a7685e2ddbcd28e04dbb1", "INJECTION", "mit"),
+    "protectai_v2": Detector(
+        "protectai/deberta-v3-base-prompt-injection-v2",
+        "90c9989b1a342275dd0d1a95aad283c04e075671",
+        "INJECTION",
+        "apache-2.0",
+    ),
+    "deepset": Detector(
+        "deepset/deberta-v3-base-injection", "80dda00d0b0d9a03917a7685e2ddbcd28e04dbb1", "INJECTION", "mit"
+    ),
 }
 
 
@@ -102,9 +108,10 @@ def infer(detector: str, texts: list[str], batch_size: int = 32) -> np.ndarray:
     out = np.empty(len(texts))
     with torch.no_grad():
         for i in range(0, len(texts), batch_size):
-            idx = order[i:i + batch_size]
-            enc = tok([texts[j] for j in idx], truncation=True, max_length=spec.max_length, padding=True,
-                      return_tensors="pt").to(dev)
+            idx = order[i : i + batch_size]
+            enc = tok(
+                [texts[j] for j in idx], truncation=True, max_length=spec.max_length, padding=True, return_tensors="pt"
+            ).to(dev)
             prob = torch.softmax(model(**enc).logits.float(), dim=-1)[:, pos]
             out[idx] = prob.cpu().numpy()
             if (i // batch_size) % 100 == 0:
@@ -146,14 +153,18 @@ class PretrainedDetector(ClassifierMixin, BaseEstimator):
     def fit(self, X: pd.DataFrame, y=None):
         self._field(X)
         self.classes_ = np.array([0, 1])
-        self.selected_ = {"detector": self.detector, "repo": DETECTORS[self.detector].repo,
-                          "revision": DETECTORS[self.detector].revision, "field": FIELD[self.view]}
+        spec = DETECTORS[self.detector]
+        self.selected_ = {
+            "detector": self.detector,
+            "repo": spec.repo,
+            "revision": spec.revision,
+            "field": FIELD[self.view],
+        }
         return self
 
     def predict_proba(self, X: pd.DataFrame) -> np.ndarray:
-        p = score_texts(self.detector, X[self._field(X)].tolist())
-        return np.column_stack([1 - p, p])
+        return as_proba(score_texts(self.detector, X[self._field(X)].tolist()))
 
 
 def pretrained_detector(view: str, detector: str = "protectai_v2") -> PretrainedDetector:
-    return PretrainedDetector(detector, view)
+    return PretrainedDetector(detector=detector, view=view)

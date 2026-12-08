@@ -22,7 +22,7 @@ from matplotlib.patches import FancyBboxPatch, Patch
 
 from agentdrift.config import FIGURES, ROOT
 
-REPORT_FIGURES = ROOT / "report" / "latex" / "figures"
+REPORT_FIGURES = ROOT / "report" / "final" / "en" / "latex" / "figures"
 
 SERIES = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"]
 INK, INK_2, INK_3 = "#0b0b0b", "#52514e", "#8a8984"
@@ -66,7 +66,7 @@ def setup() -> None:
 
 
 def save(fig: plt.Figure, name: str, report: bool = True) -> Path:
-    """Write results/figures/<name>.png and, for report figures, report/latex/figures/<name>.pdf."""
+    """Write results/figures/<name>.png and, for report figures, report/final/en/latex/figures/<name>.pdf."""
     FIGURES.mkdir(parents=True, exist_ok=True)
     png = FIGURES / f"{name}.png"
     fig.savefig(png)

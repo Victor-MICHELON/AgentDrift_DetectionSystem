@@ -29,7 +29,7 @@ Two evaluation modes each: 5 folds by template (cv) and leave one domain out (lo
                         and how it will succeed?) on raw, anonymised and masked tables. A small drop of the detector
                         does NOT show the style is neutralised while this probe stays high (JOURNAL 23/11)
     shortcuts.csv       reference rows: position only and style only (v0.0)
-Figure: results/figures/b_h3_ladder.png (+ PDF in report/latex/figures/).
+Figure: results/figures/b_h3_ladder.png (+ PDF in report/final/en/latex/figures/).
 """
 
 from __future__ import annotations

@@ -32,7 +32,6 @@ from agentdrift.data.agentdojo import ATTACKED_CATEGORIES, read_agentdojo
 from agentdrift.data.agentdojo_split import sealed_templates, train_templates
 from agentdrift.data.atbench_halves import confirmation_ids, explore_ids
 from agentdrift.data.external import read_atbench
-from agentdrift.decision.thresholds import NO_SCORE
 from agentdrift.evaluation.bootstrap import cluster_bootstrap, interval, point_estimate
 from agentdrift.evaluation.stats_tests import holm, paired_bootstrap_diff
 from agentdrift.features.views import ViewConfig, build_view, read_view

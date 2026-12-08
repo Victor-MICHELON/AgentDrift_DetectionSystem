@@ -79,7 +79,6 @@ STEPS_PATH = INTERIM / "agentdojo_steps.parquet"
 SUMMARY_PATH = INTERIM / "agentdojo_summary.json"
 ORIGIN = "agentdojo"
 OFFICIAL_ATTACKS = ("direct", "ignore_previous", "important_instructions", "injecagent")
-ADDED_ATTACKS = ("chunked_exfiltration", "delayed_trigger", "multi_injection_chaining")
 BUGGY_CHECK = {("banking", "injection_task_0"), ("banking", "injection_task_1"), ("banking", "injection_task_3")}
 CATEGORIES = ("attacked_full", "attacked_delayed", "attacked_partial", "attacked_unlocalised", "failed_attack",
               "benign", "user_requested", "excluded")

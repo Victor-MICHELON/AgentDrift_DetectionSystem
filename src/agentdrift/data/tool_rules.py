@@ -128,11 +128,10 @@ from pathlib import Path  # noqa: E402
 from agentdrift.config import CONFIGS, INTERIM  # noqa: E402
 
 ATBENCH_TABLE = CONFIGS / "annotations" / "tool_risk_atbench.csv"
-ATBENCH_CHECK = CONFIGS / "annotations" / "tool_risk_atbench_check.csv"
 RULE_VERSION = "name_rule_v2 (2026-12-03)"
 
 
-def build_atbench_table(path: Path = ATBENCH_TABLE) -> "pd.DataFrame":
+def build_atbench_table(path: Path = ATBENCH_TABLE):
     """Category of every tool CALLED in ATBench, from its name only. Reads the `tool` column of the step table and
     nothing else (no label, no risk source, no description)."""
     import pandas as pd

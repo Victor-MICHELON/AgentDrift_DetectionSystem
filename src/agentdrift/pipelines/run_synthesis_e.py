@@ -4,7 +4,7 @@
 
 Reads results/runs/generalisation/final/metrics.json (the single opening of the sealed sets) and writes
 results/runs/comparisons/lot_e_final.csv, results/figures/e_generalisation.{png,pdf} (PDF also copied to
-report/latex/figures/). Nothing is computed again: numbers come from the final run only.
+report/final/en/latex/figures/). Nothing is computed again: numbers come from the final run only.
 """
 
 from __future__ import annotations
@@ -54,7 +54,7 @@ def figure(t: pd.DataFrame) -> None:
     for ext in ("png", "pdf"):
         fig.savefig(FIGURES / f"e_generalisation.{ext}", dpi=150)
     plt.close(fig)
-    dest = ROOT / "report" / "latex" / "figures"
+    dest = ROOT / "report" / "final" / "en" / "latex" / "figures"
     if dest.exists():
         shutil.copy(FIGURES / "e_generalisation.pdf", dest / "e_generalisation.pdf")
 

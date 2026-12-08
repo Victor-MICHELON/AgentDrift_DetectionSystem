@@ -26,7 +26,6 @@ import logging
 import sys
 import time
 
-import numpy as np
 import pandas as pd
 
 from agentdrift.config import CONFIGS, INTERIM, ROOT, RUNS

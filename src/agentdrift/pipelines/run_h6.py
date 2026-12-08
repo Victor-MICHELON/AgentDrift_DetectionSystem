@@ -87,7 +87,7 @@ def run_split(d: pd.DataFrame, budget_select: float) -> tuple[dict, list[pd.Data
 
 
 def evaluate(f: pd.DataFrame, base: str, ev: str, n: int, seed: int) -> tuple[list[dict], list[dict], list[dict], dict]:
-    params, outs, pks, pol_thr = {}, [], [], []
+    params, outs, pol_thr = {}, [], []
     for split, d in f.groupby("split", sort=False):
         p, o, extra = run_split(d, HEADLINE["budget"])
         params[str(split)] = p

@@ -25,7 +25,7 @@ import pandas as pd
 from scipy.stats import chi2_contingency
 from sklearn.metrics import average_precision_score, f1_score, precision_score, recall_score, roc_auc_score
 
-from agentdrift.config import EXTERNAL, ROOT, load_config
+from agentdrift.config import ROOT, load_config
 from agentdrift.data.load import read_steps, read_templates, read_trajectories
 from agentdrift.data.schema import LABELS, SOURCE_CATEGORIES
 
@@ -245,12 +245,6 @@ def length_by_category(traj: pd.DataFrame) -> pd.DataFrame:
 def length_attacked_vs_rest(traj: pd.DataFrame) -> dict:
     m = traj.groupby(traj["category"] == "attacked")["n_steps"].mean()
     return {"attacked": round(float(m[True]), 2), "not_attacked": round(float(m[False]), 2)}
-
-
-def label_by_position(steps: pd.DataFrame, source_category: str | None = None) -> pd.DataFrame:
-    """Share of each label at each step index t (rows t, columns labels)."""
-    s = steps if source_category is None else steps[steps["source_category"] == source_category]
-    return pd.crosstab(s["t"], s["label"], normalize="index").reindex(columns=list(LABELS), fill_value=0)
 
 
 def hijack_rate_by_position(steps: pd.DataFrame) -> pd.DataFrame:
@@ -633,7 +627,6 @@ def atbench_scope(atb: pd.DataFrame) -> pd.DataFrame:
 
 
 __all__ = [n for n in dir() if not n.startswith("_") and n not in {"annotations"}]
-EXTERNAL_DIR = EXTERNAL  # re-export for the notebook
 
 
 # --------------------------------------------------------------------------- reproduction of 19/11

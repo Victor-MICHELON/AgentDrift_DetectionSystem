@@ -26,7 +26,7 @@ Tables in results/runs/h1/:
                         (fold or left-out domain). Not deployable (it reads the evaluated labels): it separates the
                         ranking from the threshold transfer, since transferred thresholds give different observed FPR
                         to different variants (e.g. 0.3 % for text, 2.2 % for struct on the gate, left-out domain)
-Figure: results/figures/b_h1_generalisation.png (+ PDF in report/latex/figures/).
+Figure: results/figures/b_h1_generalisation.png (+ PDF in report/final/en/latex/figures/).
 """
 
 from __future__ import annotations

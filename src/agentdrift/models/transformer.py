@@ -39,6 +39,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import average_precision_score
 
 from agentdrift.config import PROCESSED
+from agentdrift.models.common import as_proba, fit_platt, inner_scores_by_C, platt_probability
 
 log = logging.getLogger(__name__)
 
@@ -67,6 +68,7 @@ def _check_input(X: pd.DataFrame, inp: str) -> None:
 
 def _device() -> str:
     import torch
+
     return "mps" if torch.backends.mps.is_available() else "cuda" if torch.cuda.is_available() else "cpu"
 
 
@@ -89,12 +91,14 @@ def _embed_new(texts: list[str], batch_size: int = 128) -> np.ndarray:
     out = np.empty((len(texts), model.config.hidden_size), dtype=np.float32)
     with torch.no_grad():
         for i in range(0, len(texts), batch_size):
-            idx = order[i:i + batch_size]
-            enc = tok([texts[j] for j in idx], truncation=True, max_length=256, padding=True, return_tensors="pt").to(dev)
-            h = model(**enc).last_hidden_state
-            m = enc["attention_mask"].unsqueeze(-1).float()
-            e = torch.nn.functional.normalize((h * m).sum(1) / m.sum(1).clamp(min=1), dim=-1)
-            out[idx] = e.float().cpu().numpy()
+            idx = order[i : i + batch_size]
+            enc = tok([texts[j] for j in idx], truncation=True, max_length=256, padding=True, return_tensors="pt").to(
+                dev
+            )
+            hidden = model(**enc).last_hidden_state
+            mask = enc["attention_mask"].unsqueeze(-1).float()
+            mean = (hidden * mask).sum(1) / mask.sum(1).clamp(min=1)  # mean pooling over the real tokens
+            out[idx] = torch.nn.functional.normalize(mean, dim=-1).float().cpu().numpy()
     return out
 
 
@@ -127,8 +131,12 @@ def embedding_features(X: pd.DataFrame, inp: str) -> np.ndarray:
 
 
 class FrozenEmbeddingLR(ClassifierMixin, BaseEstimator):
-    def __init__(self, input: str = "action", inner_cv=None, Cs: tuple[float, ...] = (0.1, 0.3, 1.0, 3.0, 10.0),
-                 seed: int = 42):
+    """v0.5a: frozen MiniLM sentence embeddings of the task and the call -> balanced logistic regression, C chosen
+    on the inner splits, Platt-calibrated on the inner out-of-fold scores."""
+
+    def __init__(
+        self, input: str = "action", inner_cv=None, Cs: tuple[float, ...] = (0.1, 0.3, 1.0, 3.0, 10.0), seed: int = 42
+    ):
         self.input = input
         self.inner_cv = inner_cv
         self.Cs = Cs
@@ -142,33 +150,30 @@ class FrozenEmbeddingLR(ClassifierMixin, BaseEstimator):
             raise ValueError("FrozenEmbeddingLR needs the inner splits (factory argument inner_cv)")
         y = np.asarray(y).astype(int)
         F = embedding_features(X, self.input)
-        best = (-1.0, None, None)
-        per_c = {}
-        for C in self.Cs:
-            oof = np.full(len(y), np.nan)
-            for tr, va in self.inner_cv:
-                oof[va] = self._lr(C).fit(F[tr], y[tr]).decision_function(F[va])
-            ap = float(np.mean([average_precision_score(y[va], oof[va]) for _, va in self.inner_cv]))
-            per_c[str(C)] = ap
-            if ap > best[0]:
-                best = (ap, C, oof)
-        ap, C, oof = best
-        self.calibrator_ = LogisticRegression().fit(oof.reshape(-1, 1), y)
-        self.inner_oof_scores_ = self.calibrator_.predict_proba(oof.reshape(-1, 1))[:, 1]
+
+        oof, pr_auc = inner_scores_by_C(self._lr, F, y, self.inner_cv, self.Cs)
+        C = max(self.Cs, key=lambda c: pr_auc[c])  # first best C in the order given
+
+        self.calibrator_ = fit_platt(oof[C], y, C=1.0)  # default regularisation, as when the runs were made
+        self.inner_oof_scores_ = platt_probability(self.calibrator_, oof[C])
         self.model_ = self._lr(C).fit(F, y)
         self.classes_ = np.array([0, 1])
-        self.selected_ = {"C": C, "inner_pr_auc": ap, "inner_pr_auc_by_C": per_c, "n_features": int(F.shape[1]),
-                          "embedder": f"{EMBEDDER[0]}@{EMBEDDER[1][:8]}"}
+        self.selected_ = {
+            "C": C,
+            "inner_pr_auc": pr_auc[C],
+            "inner_pr_auc_by_C": {str(c): v for c, v in pr_auc.items()},
+            "n_features": int(F.shape[1]),
+            "embedder": f"{EMBEDDER[0]}@{EMBEDDER[1][:8]}",
+        }
         return self
 
     def predict_proba(self, X: pd.DataFrame) -> np.ndarray:
         d = self.model_.decision_function(embedding_features(X, self.input))
-        p = self.calibrator_.predict_proba(d.reshape(-1, 1))[:, 1]
-        return np.column_stack([1 - p, p])
+        return as_proba(platt_probability(self.calibrator_, d))
 
 
 def frozen_embedding_lr(inner_cv, input: str = "action", Cs=(0.1, 0.3, 1.0, 3.0, 10.0), seed: int = 42):
-    return FrozenEmbeddingLR(input, inner_cv, tuple(Cs), seed)
+    return FrozenEmbeddingLR(input=input, inner_cv=inner_cv, Cs=tuple(Cs), seed=seed)
 
 
 # ----------------------------------------------------------------------------- v0.5b fine-tuned DeBERTa
@@ -184,10 +189,26 @@ def pair_texts(X: pd.DataFrame, inp: str, sep: str) -> tuple[list[str], list[str
 
 
 class DebertaClassifier(ClassifierMixin, BaseEstimator):
-    def __init__(self, input: str = "action", holdout=None, max_length: int = 192, epochs: int = 2,
-                 batch_size: int = 16, lr: float = 3e-5, weight_decay: float = 0.01, warmup: float = 0.06,
-                 class_weight: str = "balanced", neg_ratio: float | None = None, max_fit_rows: int | None = None,
-                 seed: int = 42):
+    """v0.5b: DeBERTa-v3-small fine-tuned as a cross-encoder on (task, proposed call [, last content]).
+
+    The harness gives one grouped holdout split of the training rows: the model is fitted on the first part, the
+    holdout (true class balance) chooses the epoch, fits the Platt calibration and gives the threshold scores."""
+
+    def __init__(
+        self,
+        input: str = "action",
+        holdout=None,
+        max_length: int = 192,
+        epochs: int = 2,
+        batch_size: int = 16,
+        lr: float = 3e-5,
+        weight_decay: float = 0.01,
+        warmup: float = 0.06,
+        class_weight: str = "balanced",
+        neg_ratio: float | None = None,
+        max_fit_rows: int | None = None,
+        seed: int = 42,
+    ):
         self.input = input
         self.holdout = holdout
         self.max_length = max_length
@@ -209,20 +230,22 @@ class DebertaClassifier(ClassifierMixin, BaseEstimator):
 
     def _batches(self, ids: list[list[int]], order: np.ndarray, size: int | None = None):
         import torch
+
         pad = self.tokenizer_.pad_token_id
         size = size or self.batch_size
         for i in range(0, len(order), size):
-            idx = order[i:i + size]
+            idx = order[i : i + size]
             L = max(len(ids[j]) for j in idx)
             x = torch.full((len(idx), L), pad, dtype=torch.long)
             m = torch.zeros((len(idx), L), dtype=torch.long)
             for r, j in enumerate(idx):
-                x[r, :len(ids[j])] = torch.tensor(ids[j])
-                m[r, :len(ids[j])] = 1
+                x[r, : len(ids[j])] = torch.tensor(ids[j])
+                m[r, : len(ids[j])] = 1
             yield idx, x.to(self.device_), m.to(self.device_)
 
     def _logits(self, ids: list[list[int]]) -> np.ndarray:
         import torch
+
         self.model_.eval()
         out = np.empty(len(ids))
         order = np.argsort([len(t) for t in ids], kind="stable")
@@ -238,10 +261,38 @@ class DebertaClassifier(ClassifierMixin, BaseEstimator):
         chunk = self.batch_size * 50
         batches = []
         for i in range(0, len(perm), chunk):
-            c = perm[i:i + chunk]
+            c = perm[i : i + chunk]
             c = c[np.argsort(lengths[c], kind="stable")]
-            batches += [c[k:k + self.batch_size] for k in range(0, len(c), self.batch_size)]
+            batches += [c[k : k + self.batch_size] for k in range(0, len(c), self.batch_size)]
         return np.concatenate([batches[k] for k in rng.permutation(len(batches))])
+
+    def _subsample(self, fit_pos: np.ndarray, y: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+        """Compute budget: at most `neg_ratio` negatives per positive in the FIT part (the holdout, used for the
+        calibration and the thresholds, keeps the true distribution); `max_fit_rows` caps quick check runs."""
+        if self.neg_ratio:
+            pos, neg = fit_pos[y[fit_pos] == 1], fit_pos[y[fit_pos] == 0]
+            keep = min(len(neg), int(self.neg_ratio * len(pos)))
+            fit_pos = np.sort(np.concatenate([pos, rng.choice(neg, keep, replace=False)]))
+        if self.max_fit_rows and len(fit_pos) > self.max_fit_rows:
+            fit_pos = np.sort(rng.choice(fit_pos, self.max_fit_rows, replace=False))
+        return fit_pos
+
+    def _class_weights(self, y_fit: np.ndarray):
+        import torch
+
+        positive = (y_fit == 0).sum() / max((y_fit == 1).sum(), 1) if self.class_weight == "balanced" else 1.0
+        return torch.tensor([1.0, positive], dtype=torch.float32, device=self.device_)
+
+    def _optimizer(self):
+        """AdamW with weight decay on every weight except biases and LayerNorm parameters."""
+        import torch
+
+        named = list(self.model_.named_parameters())
+        no_decay = ("bias", "LayerNorm")
+        decay = [p for n, p in named if not any(k in n for k in no_decay)]
+        rest = [p for n, p in named if any(k in n for k in no_decay)]
+        groups = [{"params": decay, "weight_decay": self.weight_decay}, {"params": rest, "weight_decay": 0.0}]
+        return torch.optim.AdamW(groups, lr=self.lr)
 
     # -- API
     def fit(self, X: pd.DataFrame, y):
@@ -259,27 +310,18 @@ class DebertaClassifier(ClassifierMixin, BaseEstimator):
         y = np.asarray(y).astype(int)
         fit_pos, ho_pos = (np.asarray(p) for p in self.holdout)
         n_fit_all = len(fit_pos)
-        if self.neg_ratio:  # budget: at most neg_ratio negatives per positive in the FIT part; the holdout (calibration,
-            pos, neg = fit_pos[y[fit_pos] == 1], fit_pos[y[fit_pos] == 0]    # thresholds) keeps the true distribution
-            keep = min(len(neg), int(self.neg_ratio * len(pos)))
-            fit_pos = np.sort(np.concatenate([pos, rng.choice(neg, keep, replace=False)]))
-        if self.max_fit_rows and len(fit_pos) > self.max_fit_rows:   # budget check runs only
-            fit_pos = np.sort(rng.choice(fit_pos, self.max_fit_rows, replace=False))
+        fit_pos = self._subsample(fit_pos, y, rng)
         self.device_ = _device()
         repo, rev = DEBERTA
         self.tokenizer_ = AutoTokenizer.from_pretrained(repo, revision=rev)
-        self.model_ = AutoModelForSequenceClassification.from_pretrained(repo, revision=rev, num_labels=2,
-                                                                         dtype=torch.float32).to(self.device_)
+        self.model_ = AutoModelForSequenceClassification.from_pretrained(
+            repo, revision=rev, num_labels=2, dtype=torch.float32
+        ).to(self.device_)
         ids = self._encode(X)
         ids_fit, ids_ho = [ids[i] for i in fit_pos], [ids[i] for i in ho_pos]
         y_fit, y_ho = y[fit_pos], y[ho_pos]
-        w = torch.tensor([1.0, (y_fit == 0).sum() / max((y_fit == 1).sum(), 1)] if self.class_weight == "balanced"
-                         else [1.0, 1.0], dtype=torch.float32, device=self.device_)
-        loss_fn = torch.nn.CrossEntropyLoss(weight=w)
-        decay = [p for n, p in self.model_.named_parameters() if not any(k in n for k in ("bias", "LayerNorm"))]
-        rest = [p for n, p in self.model_.named_parameters() if any(k in n for k in ("bias", "LayerNorm"))]
-        opt = torch.optim.AdamW([{"params": decay, "weight_decay": self.weight_decay},
-                                 {"params": rest, "weight_decay": 0.0}], lr=self.lr)
+        loss_fn = torch.nn.CrossEntropyLoss(weight=self._class_weights(y_fit))
+        opt = self._optimizer()
         steps = self.epochs * int(np.ceil(len(ids_fit) / self.batch_size))
         sched = get_linear_schedule_with_warmup(opt, int(self.warmup * steps), steps)
         lengths = np.array([len(t) for t in ids_fit])
@@ -297,11 +339,19 @@ class DebertaClassifier(ClassifierMixin, BaseEstimator):
                 opt.zero_grad(set_to_none=True)
                 total += loss.detach()
                 if b % 200 == 0:
-                    log.info("epoch %d batch %d / %d loss %.4f", epoch + 1, b, steps // self.epochs, float(total) / (b + 1))
+                    log.info(
+                        "epoch %d batch %d / %d loss %.4f", epoch + 1, b, steps // self.epochs, float(total) / (b + 1)
+                    )
             ho = self._logits(ids_ho)
             ap = float(average_precision_score(y_ho, ho))
-            history.append({"epoch": epoch + 1, "train_loss": float(total) / (b + 1), "holdout_pr_auc": ap,
-                            "seconds": round(time.perf_counter() - t0, 1)})
+            history.append(
+                {
+                    "epoch": epoch + 1,
+                    "train_loss": float(total) / (b + 1),
+                    "holdout_pr_auc": ap,
+                    "seconds": round(time.perf_counter() - t0, 1),
+                }
+            )
             if self.device_ == "mps":
                 torch.mps.empty_cache()
             log.info("epoch %d: holdout PR-AUC %.4f (%.0fs)", epoch + 1, ap, history[-1]["seconds"])
@@ -310,20 +360,25 @@ class DebertaClassifier(ClassifierMixin, BaseEstimator):
         ap, state, ho = best
         self.model_.load_state_dict(state)
         self.model_.eval()
-        self.calibrator_ = LogisticRegression().fit(ho.reshape(-1, 1), y_ho)
+        self.calibrator_ = fit_platt(ho, y_ho, C=1.0)
         self.holdout_index_ = ho_pos
-        self.holdout_scores_ = self.calibrator_.predict_proba(ho.reshape(-1, 1))[:, 1]
+        self.holdout_scores_ = platt_probability(self.calibrator_, ho)
         self.classes_ = np.array([0, 1])
-        self.selected_ = {"best_epoch": int(np.argmax([h["holdout_pr_auc"] for h in history]) + 1),
-                          "history": history, "n_fit": int(len(fit_pos)), "n_fit_before_subsampling": int(n_fit_all), "n_holdout": int(len(ho_pos)),
-                          "truncated_share": float(np.mean([len(t) >= self.max_length for t in ids])),
-                          "device": self.device_, "model": f"{DEBERTA[0]}@{DEBERTA[1][:8]}",
-                          "fit_seconds": round(time.perf_counter() - start, 1)}
+        self.selected_ = {
+            "best_epoch": int(np.argmax([h["holdout_pr_auc"] for h in history]) + 1),
+            "history": history,
+            "n_fit": int(len(fit_pos)),
+            "n_fit_before_subsampling": int(n_fit_all),
+            "n_holdout": int(len(ho_pos)),
+            "truncated_share": float(np.mean([len(t) >= self.max_length for t in ids])),
+            "device": self.device_,
+            "model": f"{DEBERTA[0]}@{DEBERTA[1][:8]}",
+            "fit_seconds": round(time.perf_counter() - start, 1),
+        }
         return self
 
     def predict_proba(self, X: pd.DataFrame) -> np.ndarray:
-        p = self.calibrator_.predict_proba(self._logits(self._encode(X)).reshape(-1, 1))[:, 1]
-        return np.column_stack([1 - p, p])
+        return as_proba(platt_probability(self.calibrator_, self._logits(self._encode(X))))
 
 
 def deberta_classifier(holdout, input: str = "action", **params) -> DebertaClassifier:

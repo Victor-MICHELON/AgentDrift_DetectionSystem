@@ -47,7 +47,7 @@ import warnings
 import numpy as np
 import optuna
 import pandas as pd
-from sklearn.base import BaseEstimator, ClassifierMixin, TransformerMixin, clone
+from sklearn.base import BaseEstimator, ClassifierMixin, TransformerMixin
 from sklearn.decomposition import TruncatedSVD
 from sklearn.ensemble import ExtraTreesClassifier, RandomForestClassifier
 from sklearn.exceptions import ConvergenceWarning
@@ -66,6 +66,7 @@ from sklearn.utils.validation import check_is_fitted
 from agentdrift.features.provenance import InjectionCuesBlock, ProvenanceBlock
 from agentdrift.features.structural import StructureBlock
 from agentdrift.features.text import TextBlock
+from agentdrift.models.common import as_proba, fit_platt, platt_probability
 
 log = logging.getLogger(__name__)
 
@@ -73,8 +74,11 @@ FAMILIES = ("logreg", "linear_svm", "complement_nb", "decision_tree", "forest", 
 # Blocks offered per view (H1, JOURNAL 26/11: structure + provenance helped the gate out of domain, not the scanner).
 BLOCK_SETS = {
     "scanner": {"text": ("text",), "text_cues": ("text", "cues"), "text_struct_cues": ("text", "structure", "cues")},
-    "gate": {"text": ("text",), "text_struct": ("text", "structure", "provenance"),
-             "text_struct_cues": ("text", "structure", "provenance", "cues")},
+    "gate": {
+        "text": ("text",),
+        "text_struct": ("text", "structure", "provenance"),
+        "text_struct_cues": ("text", "structure", "provenance", "cues"),
+    },
 }
 # TF-IDF configurations (discrete, so that the cache reuses them). Characters are 5x slower: opt-in (`allow_char`).
 TEXT_CONFIGS = {
@@ -107,11 +111,12 @@ class SafeSVD(TransformerMixin, BaseEstimator):
     """TruncatedSVD with n_components clipped below the number of features."""
 
     def __init__(self, n_components: int = 128, seed: int = 42):
-        self.n_components, self.seed = n_components, seed
+        self.n_components = n_components
+        self.seed = seed
 
     def fit(self, X, y=None):
-        self.svd_ = TruncatedSVD(n_components=max(1, min(self.n_components, X.shape[1] - 1)), random_state=self.seed)
-        self.svd_.fit(X)
+        n = max(1, min(self.n_components, X.shape[1] - 1))
+        self.svd_ = TruncatedSVD(n_components=n, random_state=self.seed).fit(X)
         return self
 
     def transform(self, X):
@@ -120,13 +125,24 @@ class SafeSVD(TransformerMixin, BaseEstimator):
 
 
 def _non_text(block) -> Pipeline:
-    return Pipeline([("b", block), ("impute", SimpleImputer(strategy="constant", fill_value=0.0, keep_empty_features=True)),
-                     ("scale", MaxAbsScaler())])
+    """A word-free block, with missing values read as 0 and scaled to [-1, 1] (keeps the sparsity)."""
+    return Pipeline(
+        [
+            ("b", block),
+            ("impute", SimpleImputer(strategy="constant", fill_value=0.0, keep_empty_features=True)),
+            ("scale", MaxAbsScaler()),
+        ]
+    )
 
 
 def features(view: str, blocks: tuple[str, ...], text: dict) -> FeatureUnion:
-    make = {"text": lambda: TextBlock(view=view, **text), "structure": lambda: _non_text(StructureBlock(view)),
-            "provenance": lambda: _non_text(ProvenanceBlock(view)), "cues": lambda: _non_text(InjectionCuesBlock(view))}
+    """The requested blocks side by side: TF-IDF text and prepared word-free blocks."""
+    make = {
+        "text": lambda: TextBlock(view=view, **text),
+        "structure": lambda: _non_text(StructureBlock(view)),
+        "provenance": lambda: _non_text(ProvenanceBlock(view)),
+        "cues": lambda: _non_text(InjectionCuesBlock(view)),
+    }
     return FeatureUnion([(b, make[b]()) for b in blocks])
 
 
@@ -140,13 +156,20 @@ def model_of(p: dict, seed: int):
     if fam == "complement_nb":
         return ComplementNB(alpha=p["nb_alpha"])
     if fam == "decision_tree":
-        return DecisionTreeClassifier(max_depth=p["tree_depth"], min_samples_leaf=p["tree_leaf"],
-                                      class_weight="balanced", random_state=seed)
+        return DecisionTreeClassifier(
+            max_depth=p["tree_depth"], min_samples_leaf=p["tree_leaf"], class_weight="balanced", random_state=seed
+        )
     if fam == "forest":
         cls = RandomForestClassifier if p["forest_kind"] == "random_forest" else ExtraTreesClassifier
-        return cls(n_estimators=p["forest_trees"], max_depth=p["forest_depth"], min_samples_leaf=p["forest_leaf"],
-                   max_features=p["forest_max_features"], class_weight="balanced_subsample", n_jobs=-1,
-                   random_state=seed)
+        return cls(
+            n_estimators=p["forest_trees"],
+            max_depth=p["forest_depth"],
+            min_samples_leaf=p["forest_leaf"],
+            max_features=p["forest_max_features"],
+            class_weight="balanced_subsample",
+            n_jobs=-1,
+            random_state=seed,
+        )
     if fam == "knn":
         return KNeighborsClassifier(n_neighbors=p["knn_k"], weights=p["knn_weights"], n_jobs=-1)
     raise ValueError(f"unknown family {fam!r}")
@@ -177,9 +200,11 @@ def raw_score(pipe, X) -> np.ndarray:
 
 def sample(trial: optuna.Trial, view: str, families: tuple[str, ...], text_configs: dict) -> dict:
     """The search space. Expensive choices are categorical (cache-friendly); model parameters are continuous."""
-    p = {"family": trial.suggest_categorical("family", list(families)),
-         "blocks": trial.suggest_categorical("blocks", list(BLOCK_SETS[view])),
-         "text": trial.suggest_categorical("text", list(text_configs))}
+    p = {
+        "family": trial.suggest_categorical("family", list(families)),
+        "blocks": trial.suggest_categorical("blocks", list(BLOCK_SETS[view])),
+        "text": trial.suggest_categorical("text", list(text_configs)),
+    }
     fam = p["family"]
     if fam in ("logreg", "linear_svm", "complement_nb"):
         p["select"] = trial.suggest_categorical("select", ["none", "20000", "50000"])
@@ -213,9 +238,17 @@ def sample(trial: optuna.Trial, view: str, families: tuple[str, ...], text_confi
 class AutoMLClassifier(ClassifierMixin, BaseEstimator):
     """Nested search on the inner splits, then refit of the best pipeline (see the module docstring)."""
 
-    def __init__(self, view: str | None = None, inner_cv=None, n_trials: int = 50,
-                 timeout: float | None = 1200.0, seed: int = 42, families: tuple[str, ...] = FAMILIES,
-                 allow_char: bool = False, pruner_startup: int = 8):
+    def __init__(
+        self,
+        view: str | None = None,
+        inner_cv=None,
+        n_trials: int = 50,
+        timeout: float | None = 1200.0,
+        seed: int = 42,
+        families: tuple[str, ...] = FAMILIES,
+        allow_char: bool = False,
+        pruner_startup: int = 8,
+    ):
         self.view = view
         self.inner_cv = inner_cv
         self.n_trials = n_trials
@@ -228,13 +261,7 @@ class AutoMLClassifier(ClassifierMixin, BaseEstimator):
     def _text_configs(self) -> dict:
         return {**TEXT_CONFIGS, **(CHAR_CONFIGS if self.allow_char else {})}
 
-    def fit(self, X: pd.DataFrame, y):
-        with tempfile.TemporaryDirectory(prefix="agentdrift_automl_") as cache:
-            self._fit(X, y, cache)
-        self.model_.memory = None  # the cache directory no longer exists; prediction never uses it
-        return self
-
-    def _fit(self, X: pd.DataFrame, y, cache: str) -> None:
+    def _check(self) -> None:
         if self.view not in BLOCK_SETS:
             raise ValueError(f"view must be one of {tuple(BLOCK_SETS)}")
         if not self.inner_cv:
@@ -242,84 +269,148 @@ class AutoMLClassifier(ClassifierMixin, BaseEstimator):
         unknown = set(self.families) - set(FAMILIES)
         if unknown or not self.families:
             raise ValueError(f"families must be a non-empty subset of {FAMILIES}")
+
+    def fit(self, X: pd.DataFrame, y):
+        self._check()
         y = np.asarray(y).astype(int)
+        start = time.perf_counter()
+        with tempfile.TemporaryDirectory(prefix="agentdrift_automl_") as cache:
+            study, best, by_family = self._search(X, y, cache, start)
+            self._refit(X, y, cache, best)
+        self.model_.memory = None  # the cache directory no longer exists; prediction never uses it
+        self._summarise(study, best, by_family, start)
+        return self
+
+    # -------------------------------------------------------------------- 1. search on the inner splits
+
+    def _search(self, X: pd.DataFrame, y: np.ndarray, cache: str, start: float):
+        """Optuna search. Returns the study, the best trial (value, inner out-of-fold scores, parameters) and the
+        best trial of every family."""
         texts = self._text_configs()
         best: dict = {"value": -np.inf, "oof": None, "params": None}
         by_family: dict[str, dict] = {}
-        start = time.perf_counter()
 
         def objective(trial: optuna.Trial) -> float:
             t0 = time.perf_counter()
             trial.set_user_attr("seconds", 0.0)
             p = sample(trial, self.view, tuple(self.families), texts)
             oof = np.full(len(y), np.nan)
-            aps = []
+            pr_aucs = []
             for k, (itr, iva) in enumerate(self.inner_cv):
                 pipe = pipeline_of(p, self.view, cache, self.seed, texts)
                 with warnings.catch_warnings():
                     warnings.simplefilter("ignore", ConvergenceWarning)
                     pipe.fit(X.iloc[itr], y[itr])
                 oof[iva] = raw_score(pipe, X.iloc[iva])
-                aps.append(average_precision_score(y[iva], oof[iva]))
+                pr_aucs.append(average_precision_score(y[iva], oof[iva]))
                 trial.set_user_attr("seconds", round(time.perf_counter() - t0, 2))
-                trial.report(float(np.mean(aps)), k)
+                trial.report(float(np.mean(pr_aucs)), k)
                 if trial.should_prune():
                     raise optuna.TrialPruned()
-            value = float(np.mean(aps))
-            fam = p["family"]
-            if value > by_family.get(fam, {}).get("inner_pr_auc", -np.inf):
-                by_family[fam] = {"inner_pr_auc": value, "params": p}
+            value = float(np.mean(pr_aucs))
+            family = p["family"]
+            if value > by_family.get(family, {}).get("inner_pr_auc", -np.inf):
+                by_family[family] = {"inner_pr_auc": value, "params": p}
             if value > best["value"]:
                 best.update(value=value, oof=oof, params=p)
             return value
 
         def report(study: optuna.Study, trial: optuna.trial.FrozenTrial) -> None:
-            log.info("automl %s trial %d %s %s/%s/%s value=%s %.1fs (active)", self.view, trial.number,
-                     trial.state.name, trial.params.get("family"), trial.params.get("blocks"),
-                     trial.params.get("text"), None if trial.value is None else round(trial.value, 4),
-                     trial.user_attrs.get("seconds", float("nan")))
+            log.info(
+                "automl %s trial %d %s %s/%s/%s value=%s %.1fs (active)",
+                self.view,
+                trial.number,
+                trial.state.name,
+                trial.params.get("family"),
+                trial.params.get("blocks"),
+                trial.params.get("text"),
+                None if trial.value is None else round(trial.value, 4),
+                trial.user_attrs.get("seconds", float("nan")),
+            )
             if self.timeout is not None and time.perf_counter() - start > self.timeout:
                 study.stop()  # active-time budget (perf_counter stops while the machine sleeps)
 
         optuna.logging.set_verbosity(optuna.logging.WARNING)
         study = optuna.create_study(
-            direction="maximize", sampler=optuna.samplers.TPESampler(seed=self.seed),
-            pruner=optuna.pruners.MedianPruner(n_startup_trials=self.pruner_startup, n_warmup_steps=0))
+            direction="maximize",
+            sampler=optuna.samplers.TPESampler(seed=self.seed),
+            pruner=optuna.pruners.MedianPruner(n_startup_trials=self.pruner_startup, n_warmup_steps=0),
+        )
         study.optimize(objective, n_trials=self.n_trials, callbacks=[report])
-        self.trials_ = [{"number": t.number, "state": t.state.name, "value": t.value,
-                         "seconds": t.user_attrs.get("seconds"), **t.params} for t in study.trials]
+        self.trials_ = [
+            {
+                "number": t.number,
+                "state": t.state.name,
+                "value": t.value,
+                "seconds": t.user_attrs.get("seconds"),
+                **t.params,
+            }
+            for t in study.trials
+        ]
         if best["oof"] is None:
             raise RuntimeError("no trial completed: raise the timeout or the number of trials")
-        states = pd.Series([t.state.name for t in study.trials]).value_counts().to_dict()
+        return study, best, by_family
 
-        raw = best["oof"]
-        self.calibrator_ = LogisticRegression(C=np.inf).fit(raw.reshape(-1, 1), y)
-        self.inner_oof_scores_ = self.calibrator_.predict_proba(raw.reshape(-1, 1))[:, 1]
-        self.model_ = pipeline_of(best["params"], self.view, cache, self.seed, texts)
+    # -------------------------------------------------------------------- 2. calibration and refit
+
+    def _refit(self, X: pd.DataFrame, y: np.ndarray, cache: str, best: dict) -> None:
+        self.calibrator_ = fit_platt(best["oof"], y)
+        self.inner_oof_scores_ = platt_probability(self.calibrator_, best["oof"])
+        self.model_ = pipeline_of(best["params"], self.view, cache, self.seed, self._text_configs())
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", ConvergenceWarning)
             self.model_.fit(X, y)
         self.params_ = best["params"]
+        self.classes_ = np.array([0, 1])
+
+    # -------------------------------------------------------------------- 3. summary for metrics.json
+
+    def _summarise(self, study: optuna.Study, best: dict, by_family: dict, start: float) -> None:
+        states = pd.Series([t.state.name for t in study.trials]).value_counts().to_dict()
+        timed = [t for t in self.trials_ if t["seconds"] is not None]
+        slowest = sorted(timed, key=lambda t: -t["seconds"])[:3]
         self.selected_ = {
-            "family": best["params"]["family"], "blocks": best["params"]["blocks"], "text": best["params"]["text"],
-            "params": best["params"], "inner_pr_auc": best["value"],
-            "trials": {"requested": self.n_trials, "complete": int(states.get("COMPLETE", 0)),
-                       "pruned": int(states.get("PRUNED", 0)), "failed": int(states.get("FAIL", 0))},
+            "family": best["params"]["family"],
+            "blocks": best["params"]["blocks"],
+            "text": best["params"]["text"],
+            "params": best["params"],
+            "inner_pr_auc": best["value"],
+            "trials": {
+                "requested": self.n_trials,
+                "complete": int(states.get("COMPLETE", 0)),
+                "pruned": int(states.get("PRUNED", 0)),
+                "failed": int(states.get("FAIL", 0)),
+            },
             "timeout_hit": len(study.trials) < self.n_trials,
             "search_seconds": round(time.perf_counter() - start, 1),
-            "slowest_trials": sorted(({"number": t["number"], "family": t.get("family"), "seconds": t["seconds"]}
-                                      for t in self.trials_ if t["seconds"] is not None),
-                                     key=lambda t: -t["seconds"])[:3],
+            "slowest_trials": [
+                {"number": t["number"], "family": t.get("family"), "seconds": t["seconds"]} for t in slowest
+            ],
             "best_by_family": by_family,
         }
-        self.classes_ = np.array([0, 1])
 
     def predict_proba(self, X) -> np.ndarray:
         check_is_fitted(self, "model_")
-        p = self.calibrator_.predict_proba(raw_score(self.model_, X).reshape(-1, 1))[:, 1]
-        return np.column_stack([1 - p, p])
+        return as_proba(platt_probability(self.calibrator_, raw_score(self.model_, X)))
 
 
-def automl(view: str, inner_cv, n_trials: int = 50, timeout: float | None = 1200.0, seed: int = 42,
-           families: tuple[str, ...] = FAMILIES, allow_char: bool = False, pruner_startup: int = 8) -> AutoMLClassifier:
-    return AutoMLClassifier(view, inner_cv, n_trials, timeout, seed, tuple(families), allow_char, pruner_startup)
+def automl(
+    view: str,
+    inner_cv,
+    n_trials: int = 50,
+    timeout: float | None = 1200.0,
+    seed: int = 42,
+    families: tuple[str, ...] = FAMILIES,
+    allow_char: bool = False,
+    pruner_startup: int = 8,
+) -> AutoMLClassifier:
+    return AutoMLClassifier(
+        view=view,
+        inner_cv=inner_cv,
+        n_trials=n_trials,
+        timeout=timeout,
+        seed=seed,
+        families=tuple(families),
+        allow_char=allow_char,
+        pruner_startup=pruner_startup,
+    )

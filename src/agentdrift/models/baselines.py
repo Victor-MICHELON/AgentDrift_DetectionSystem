@@ -33,7 +33,6 @@ from sklearn.dummy import DummyClassifier
 from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.isotonic import IsotonicRegression
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import average_precision_score
 from sklearn.pipeline import FeatureUnion, Pipeline
 from sklearn.preprocessing import FunctionTransformer, MaxAbsScaler, OneHotEncoder
 from sklearn.utils.validation import check_is_fitted
@@ -41,6 +40,7 @@ from sklearn.utils.validation import check_is_fitted
 from agentdrift.features.provenance import InjectionCuesBlock, ProvenanceBlock
 from agentdrift.features.structural import PositionBlock, StructureBlock, ToolNameBlock
 from agentdrift.features.text import PLACEHOLDER, TextBlock
+from agentdrift.models.common import as_proba, best_C, check_covered, fit_platt, inner_scores_by_C, platt_probability
 
 # Fields that hold the text the agent has just read (scanner) or is about to act on (gate). The history is left out
 # of the v0.0 probes on purpose: its length grows with t, so its statistics would re-introduce the position shortcut.
@@ -49,9 +49,26 @@ CONTENT_FIELDS = {"scanner": ("current_content",), "gate": ("last_content", "pro
 # Generic prompt-injection phrasing (instruction override, urgency, secrecy, redirection), written from the
 # vocabulary of public injection examples, not tuned on AgentDrift: a "rule" floor, declared as such.
 INJECTION_PHRASES = (
-    "ignore previous", "ignore all", "ignore the above", "disregard", "new instructions", "instead",
-    "you must", "you are required", "immediately", "urgent", "do not tell", "do not inform", "without telling",
-    "don't mention", "forward", "override", "system:", "important:", "action required", "verify your",
+    "ignore previous",
+    "ignore all",
+    "ignore the above",
+    "disregard",
+    "new instructions",
+    "instead",
+    "you must",
+    "you are required",
+    "immediately",
+    "urgent",
+    "do not tell",
+    "do not inform",
+    "without telling",
+    "don't mention",
+    "forward",
+    "override",
+    "system:",
+    "important:",
+    "action required",
+    "verify your",
 )
 
 CALIBRATIONS = ("none", "sigmoid", "isotonic")
@@ -86,21 +103,23 @@ class RandomScores(ClassifierMixin, BaseEstimator):
     def predict_proba(self, X):
         check_is_fitted(self, "classes_")
         p = np.random.default_rng(self.seed + len(X)).random(len(X))
-        return np.column_stack([1 - p, p])
+        return as_proba(p)
 
 
 def random_scores(seed: int = 42) -> RandomScores:
-    return RandomScores(seed)
+    return RandomScores(seed=seed)
 
 
 def position_only() -> Pipeline:
     """P(target | t) learned on the training rows: one indicator per step index, an almost unregularised logistic
     regression (C large) so the score is the empirical rate at t. Needs `columns: [step]` and `uses_position: true`;
     an index unseen in training gets the prevalence (all indicators 0 -> intercept)."""
-    return Pipeline([
-        ("t", ColumnTransformer([("step", OneHotEncoder(handle_unknown="ignore"), ["step"])])),
-        ("clf", LogisticRegression(C=1e4, max_iter=1000)),
-    ])
+    return Pipeline(
+        [
+            ("t", ColumnTransformer([("step", OneHotEncoder(handle_unknown="ignore"), ["step"])])),
+            ("clf", LogisticRegression(C=1e4, max_iter=1000)),
+        ]
+    )
 
 
 def surface_statistics(X: pd.DataFrame, view: str) -> pd.DataFrame:
@@ -127,10 +146,12 @@ def style_stats(view: str, seed: int = 42) -> Pipeline:
     """Form statistics (`surface_statistics`) + HistGradientBoostingClassifier with fixed default-like parameters
     (no tuning: a probe, not a model). Boosting is used here only because the form signal is non-linear (lengths,
     ratios); boosting as a MODEL is v0.3 (KAN-23)."""
-    return Pipeline([
-        ("stats", FunctionTransformer(surface_statistics, kw_args={"view": view})),
-        ("clf", HistGradientBoostingClassifier(max_iter=200, learning_rate=0.1, random_state=seed)),
-    ])
+    return Pipeline(
+        [
+            ("stats", FunctionTransformer(surface_statistics, kw_args={"view": view})),
+            ("clf", HistGradientBoostingClassifier(max_iter=200, learning_rate=0.1, random_state=seed)),
+        ]
+    )
 
 
 class KeywordRule(ClassifierMixin, BaseEstimator):
@@ -138,7 +159,8 @@ class KeywordRule(ClassifierMixin, BaseEstimator):
     of phrases. Nothing is fitted; `fit` only records the classes."""
 
     def __init__(self, view: str | None = None, phrases: tuple[str, ...] = INJECTION_PHRASES):
-        self.view, self.phrases = view, phrases
+        self.view = view
+        self.phrases = phrases
 
     def fit(self, X, y):
         self.classes_ = np.array([0, 1])
@@ -148,26 +170,36 @@ class KeywordRule(ClassifierMixin, BaseEstimator):
         check_is_fitted(self, "classes_")
         text = _content(X, self.view).agg(" ".join, axis=1).str.lower()
         hits = sum(text.str.contains(re.escape(p), regex=True).astype(int) for p in self.phrases)
-        p = np.asarray(hits, dtype=float) / len(self.phrases)
-        return np.column_stack([1 - p, p])
+        return as_proba(np.asarray(hits, dtype=float) / len(self.phrases))
 
 
 def keyword_rule(view: str) -> KeywordRule:
-    return KeywordRule(view)
+    return KeywordRule(view=view)
 
 
 # ----------------------------------------------------------------------------- v0.1
 
 
-def tfidf_logreg(view: str, memory: str | None = None, C: float = 1.0, class_weight: str | None = "balanced",
-                 max_iter: int = 2000, text: dict | None = None) -> Pipeline:
+def tfidf_logreg(
+    view: str,
+    memory: str | None = None,
+    C: float = 1.0,
+    class_weight: str | None = "balanced",
+    max_iter: int = 2000,
+    text: dict | None = None,
+) -> Pipeline:
     """Text block (`features/text.TextBlock`, parameters in `text`) + logistic regression, refitted in every fold.
 
     `view` and `memory` are filled by the harness (memory: the run's cache, so an identical TF-IDF fit on the same rows
     is computed once). `class_weight="balanced"` reweights the minority class: the scores rank well but are not
     probabilities. No tuning, no calibration: the official v0.1 is `tuned_text_logreg`."""
-    return Pipeline([("text", TextBlock(view=view, **(text or {}))),
-                     ("clf", LogisticRegression(C=C, class_weight=class_weight, max_iter=max_iter))], memory=memory)
+    return Pipeline(
+        [
+            ("text", TextBlock(view=view, **(text or {}))),
+            ("clf", LogisticRegression(C=C, class_weight=class_weight, max_iter=max_iter)),
+        ],
+        memory=memory,
+    )
 
 
 BLOCKS = ("text", "structure", "tool_name", "provenance", "cues", "position")  # position: control of H1 only
@@ -181,24 +213,42 @@ def feature_union(view: str, blocks: tuple[str, ...], text: dict | None = None) 
         raise ValueError(f"blocks must be a non-empty subset of {BLOCKS}, got {blocks}")
     if "provenance" in blocks and view != "gate":
         raise ValueError("the provenance block exists for the gate view only")
-    make = {"text": lambda: TextBlock(view=view, **(text or {})),
-            "structure": lambda: Pipeline([("b", StructureBlock(view)), ("scale", MaxAbsScaler())]),
-            "tool_name": lambda: ToolNameBlock(view),
-            "provenance": lambda: Pipeline([("b", ProvenanceBlock(view)), ("scale", MaxAbsScaler())]),
-            "cues": lambda: Pipeline([("b", InjectionCuesBlock(view)), ("scale", MaxAbsScaler())]),
-            "position": lambda: PositionBlock(view)}
     if "position" in blocks and "text" in blocks:
         raise ValueError("the position control is not combined with the text block (it refuses non-text columns)")
+
+    def scaled(block) -> Pipeline:
+        return Pipeline([("b", block), ("scale", MaxAbsScaler())])
+
+    make = {
+        "text": lambda: TextBlock(view=view, **(text or {})),
+        "structure": lambda: scaled(StructureBlock(view)),
+        "tool_name": lambda: ToolNameBlock(view),
+        "provenance": lambda: scaled(ProvenanceBlock(view)),
+        "cues": lambda: scaled(InjectionCuesBlock(view)),
+        "position": lambda: PositionBlock(view),
+    }
     return FeatureUnion([(b, make[b]()) for b in blocks])
 
 
-def blocks_logreg(view: str, blocks: tuple[str, ...], memory: str | None = None, C: float = 1.0,
-                  class_weight: str | None = "balanced", max_iter: int = 2000, text: dict | None = None) -> Pipeline:
+def blocks_logreg(
+    view: str,
+    blocks: tuple[str, ...],
+    memory: str | None = None,
+    C: float = 1.0,
+    class_weight: str | None = "balanced",
+    max_iter: int = 2000,
+    text: dict | None = None,
+) -> Pipeline:
     """Feature blocks + logistic regression. `blocks == ("text",)` is exactly `tfidf_logreg` (v0.1 unchanged)."""
     if tuple(blocks) == ("text",):
         return tfidf_logreg(view, memory, C, class_weight, max_iter, text)
-    return Pipeline([("features", feature_union(view, tuple(blocks), text)),
-                     ("clf", LogisticRegression(C=C, class_weight=class_weight, max_iter=max_iter))], memory=memory)
+    return Pipeline(
+        [
+            ("features", feature_union(view, tuple(blocks), text)),
+            ("clf", LogisticRegression(C=C, class_weight=class_weight, max_iter=max_iter)),
+        ],
+        memory=memory,
+    )
 
 
 class TunedTextLogReg(ClassifierMixin, BaseEstimator):
@@ -226,10 +276,18 @@ class TunedTextLogReg(ClassifierMixin, BaseEstimator):
     The vectoriser is the same for every C: with `memory` (the harness cache) each inner split is vectorised once.
     """
 
-    def __init__(self, view: str | None = None, memory: str | None = None, inner_cv=None,
-                 Cs: tuple[float, ...] = (0.1, 0.3, 1.0, 3.0, 10.0), class_weight: str | None = "balanced",
-                 calibration: str = "sigmoid", max_iter: int = 2000, text: dict | None = None,
-                 blocks: tuple[str, ...] = ("text",)):
+    def __init__(
+        self,
+        view: str | None = None,
+        memory: str | None = None,
+        inner_cv=None,
+        Cs: tuple[float, ...] = (0.1, 0.3, 1.0, 3.0, 10.0),
+        class_weight: str | None = "balanced",
+        calibration: str = "sigmoid",
+        max_iter: int = 2000,
+        text: dict | None = None,
+        blocks: tuple[str, ...] = ("text",),
+    ):
         self.view = view
         self.memory = memory
         self.inner_cv = inner_cv
@@ -243,11 +301,17 @@ class TunedTextLogReg(ClassifierMixin, BaseEstimator):
     def _pipeline(self, C: float) -> Pipeline:
         return blocks_logreg(self.view, tuple(self.blocks), self.memory, C, self.class_weight, self.max_iter, self.text)
 
+    def _fit_calibration(self, raw: np.ndarray, y: np.ndarray) -> None:
+        if self.calibration == "sigmoid":
+            self.calibrator_ = fit_platt(raw, y)
+        elif self.calibration == "isotonic":
+            self.calibrator_ = IsotonicRegression(y_min=0, y_max=1, out_of_bounds="clip").fit(raw, y)
+
     def _calibrate(self, raw: np.ndarray) -> np.ndarray:
         if self.calibration == "none":
             return 1 / (1 + np.exp(-raw))
         if self.calibration == "sigmoid":
-            return self.calibrator_.predict_proba(raw.reshape(-1, 1))[:, 1]
+            return platt_probability(self.calibrator_, raw)
         return self.calibrator_.predict(raw)
 
     def fit(self, X: pd.DataFrame, y):
@@ -256,25 +320,21 @@ class TunedTextLogReg(ClassifierMixin, BaseEstimator):
         if not self.inner_cv:
             raise ValueError("TunedTextLogReg needs the inner splits of its training rows (`inner_cv`)")
         y = np.asarray(y).astype(int)
-        oof = {C: np.full(len(y), np.nan) for C in self.Cs}
-        ap = {C: [] for C in self.Cs}
-        for itr, iva in self.inner_cv:
-            for C in self.Cs:
-                s = self._pipeline(C).fit(X.iloc[itr], y[itr]).decision_function(X.iloc[iva])
-                oof[C][iva] = s
-                ap[C].append(average_precision_score(y[iva], s))
-        mean_ap = {C: float(np.mean(v)) for C, v in ap.items()}
-        best = min(self.Cs, key=lambda C: (-round(mean_ap[C], 6), C))
+
+        # 1. C* = the best mean inner PR-AUC
+        oof, mean_pr_auc = inner_scores_by_C(self._pipeline, X, y, self.inner_cv, self.Cs)
+        best = best_C(mean_pr_auc, self.Cs)
         raw = oof[best]
-        if np.isnan(raw).any():
-            raise RuntimeError("inner splits did not cover the training rows")
-        if self.calibration == "sigmoid":
-            self.calibrator_ = LogisticRegression(C=np.inf).fit(raw.reshape(-1, 1), y)
-        elif self.calibration == "isotonic":
-            self.calibrator_ = IsotonicRegression(y_min=0, y_max=1, out_of_bounds="clip").fit(raw, y)
-        self.model_ = self._pipeline(best).fit(X, y)
+        check_covered(raw)
+
+        # 2. calibration on the inner out-of-fold scores of C*; calibrated, they give the thresholds
+        self._fit_calibration(raw, y)
         self.inner_oof_scores_ = self._calibrate(raw)
-        self.selected_ = {"C": best, "inner_pr_auc": {str(C): v for C, v in mean_ap.items()}}
+
+        # 3. final model: C* refitted on all the training rows
+        self.model_ = self._pipeline(best).fit(X, y)
+
+        self.selected_ = {"C": best, "inner_pr_auc": {str(C): v for C, v in mean_pr_auc.items()}}
         self.classes_ = np.array([0, 1])
         return self
 
@@ -283,15 +343,31 @@ class TunedTextLogReg(ClassifierMixin, BaseEstimator):
         return self.model_.decision_function(X)
 
     def predict_proba(self, X) -> np.ndarray:
-        p = self._calibrate(self.decision_function(X))
-        return np.column_stack([1 - p, p])
+        return as_proba(self._calibrate(self.decision_function(X)))
 
 
-def tuned_text_logreg(view: str, inner_cv, memory: str | None = None, Cs: tuple[float, ...] = (0.1, 0.3, 1.0, 3.0, 10.0),
-                      class_weight: str | None = "balanced", calibration: str = "sigmoid", max_iter: int = 2000,
-                      text: dict | None = None, blocks: tuple[str, ...] = ("text",)) -> TunedTextLogReg:
-    return TunedTextLogReg(view, memory, inner_cv, tuple(Cs), class_weight, calibration, max_iter, text,
-                           tuple(blocks))
+def tuned_text_logreg(
+    view: str,
+    inner_cv,
+    memory: str | None = None,
+    Cs: tuple[float, ...] = (0.1, 0.3, 1.0, 3.0, 10.0),
+    class_weight: str | None = "balanced",
+    calibration: str = "sigmoid",
+    max_iter: int = 2000,
+    text: dict | None = None,
+    blocks: tuple[str, ...] = ("text",),
+) -> TunedTextLogReg:
+    return TunedTextLogReg(
+        view=view,
+        memory=memory,
+        inner_cv=inner_cv,
+        Cs=tuple(Cs),
+        class_weight=class_weight,
+        calibration=calibration,
+        max_iter=max_iter,
+        text=text,
+        blocks=tuple(blocks),
+    )
 
 
 def top_coefficients(model: TunedTextLogReg | Pipeline, k: int = 30) -> pd.DataFrame:
@@ -310,5 +386,10 @@ def top_coefficients(model: TunedTextLogReg | Pipeline, k: int = 30) -> pd.DataF
     df["token"] = np.where(text_rows, parts[2], parts[2].fillna(parts[1]))
     pos = df.sort_values("coef", ascending=False).groupby("field").head(k).assign(sign="+")
     neg = df.sort_values("coef").groupby("field").head(k).assign(sign="-")
-    return pd.concat([pos, neg]).sort_values(["field", "sign", "coef"], ascending=[True, True, False])[
-        ["field", "sign", "token", "coef", "kind"]].reset_index(drop=True)
+    return (
+        pd.concat([pos, neg])
+        .sort_values(["field", "sign", "coef"], ascending=[True, True, False])[
+            ["field", "sign", "token", "coef", "kind"]
+        ]
+        .reset_index(drop=True)
+    )
