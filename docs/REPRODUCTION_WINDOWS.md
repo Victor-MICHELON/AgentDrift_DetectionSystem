@@ -1,146 +1,146 @@
-# Reproduction des résultats de la partie 6 (H5, H6, ATBench) sur Windows
+# Reproduction of the part 6 results (H5, H6, ATBench) on Windows
 
-> Oscar, 08/12/2026. Reproduction faite par un membre qui n'a pas écrit le code, depuis un clone vide.
-> Objectif : vérifier qu'on retrouve les chiffres du rapport en suivant les instructions du dépôt.
+> Oscar, 08/12/2026. Reproduction by a team member who did not write the code, starting from an empty clone.
+> Goal: check that the report's numbers can be recovered by following the repository's instructions.
 
-## En bref
+## Summary
 
-| Résultat | Verdict |
+| Result | Verdict |
 |---|---|
-| Données, anonymisation, plis | **Identiques** à ceux de l'équipe (empreintes et comptages) |
-| PR-AUC / ROC-AUC de v0.1 et v0.3a | **Reproduites à 0,001 près** |
-| Seuils à 0,2 % et 1 % de fausses alertes | Écarts jusqu'à 0,02 : `run_scores` finit en `MISMATCH` (tolérance 0,001) |
-| H5 (slide 12) | **Reproduite** : mêmes conclusions, chiffres à ±0,5 pt |
-| H6 | Verdict « soutenue » reproduit, mais **la règle gagnante passe de CUSUM à EWMA** |
-| ATBench (slide 14) | **Non reproductible depuis un clone neuf** (3 obstacles, section 5) |
+| Data, anonymisation, folds | **Identical** to the team's (fingerprints and counts) |
+| PR-AUC / ROC-AUC of v0.1 and v0.3a | **Reproduced within 0.001** |
+| Thresholds at 0.2 % and 1 % false alerts | Gaps up to 0.02: `run_scores` ends in `MISMATCH` (tolerance 0.001) |
+| H5 (slide 12) | **Reproduced**: same conclusions, numbers within ±0.5 pt |
+| H6 | "Supported" verdict reproduced, but **the winning rule changes from CUSUM to EWMA** |
+| ATBench (slide 14) | **Not reproducible from a fresh clone** (3 obstacles, section 5) |
 
-Cinq obstacles à la reproductibilité ont été trouvés. Chacun a un correctif proposé (section 6).
+Five reproducibility obstacles were found. Each comes with a proposed fix (section 6).
 
 ## 1. Conditions
 
 | | |
 |---|---|
 | Date | 08/12/2026 |
-| Machine | PC portable Windows 11 Home, Intel Core i7-1260P (16 threads), 16 Go de RAM |
-| Python | 3.12.13, environnement virtuel créé depuis `requirements.txt` (versions identiques à celles de `reproduction.json`) |
-| Git | 2.56 (Git for Windows), `core.autocrlf=true` (réglage par défaut de l'installateur) |
-| Commit de départ | `6400d09` (`dev-moduleE`), clone neuf dans `C:\dev` (hors OneDrive) |
-| Référence | Résultats versionnés dans `results/runs/`, produits sur Mac M4 (Python 3.12.14) |
+| Machine | Windows 11 Home laptop, Intel Core i7-1260P (16 threads), 16 GB RAM |
+| Python | 3.12.13, virtual environment built from `requirements.txt` (same versions as in `reproduction.json`) |
+| Git | 2.56 (Git for Windows), `core.autocrlf=true` (the installer's default) |
+| Starting commit | `6400d09` (`dev-moduleE`), fresh clone in `C:\dev` (outside OneDrive) |
+| Reference | Versioned results in `results/runs/`, produced on a Mac M4 (Python 3.12.14) |
 
-## 2. Commandes et durées
+## 2. Commands and durations
 
-| Commande | Durée annoncée (Mac M4) | Durée mesurée | Résultat |
+| Command | Stated duration (Mac M4) | Measured duration | Outcome |
 |---|---|---|---|
 | `pip install -r requirements.txt` + `pip install -e . --no-deps` | ~30 min | ~20 min | OK |
 | `pytest` | — | 2 min 10 | 436 passed, 25 skipped, **3 failed** (obstacle 3) |
-| `data.download --atbench` | — | 1 min | **Échec** des contrôles d'empreinte (obstacle 1), OK après contournement |
-| `data.load`, `data.anonymize` | — | < 1 min chacune | OK |
-| `data.external` | — | < 1 min | OK (**absente des instructions**, obstacle 2) |
+| `data.download --atbench` | — | 1 min | Checksum checks **fail** (obstacle 1), OK after workaround |
+| `data.load`, `data.anonymize` | — | < 1 min each | OK |
+| `data.external` | — | < 1 min | OK (**missing from the instructions**, obstacle 2) |
 | `splits.grouped` | — | < 1 min | OK |
-| `pipelines.build_views --atbench` | — | 5 min 30 | OK (`--atbench` **absent des instructions**, obstacle 2) |
-| `pipelines.run_scores` | ~40 min | **3 h 26** | Tables construites, `MISMATCH` (section 3) |
-| `pipelines.run_h5` | courte | 3 min | OK, verdict reproduit |
-| `pipelines.run_h6` | courte | 1 min | OK, verdict reproduit, règle gagnante différente |
-| `pipelines.run_external` | ~5 min | 1 min | **Échec** (obstacle 5) |
+| `pipelines.build_views --atbench` | — | 5 min 30 | OK (`--atbench` **missing from the instructions**, obstacle 2) |
+| `pipelines.run_scores` | ~40 min | **3 h 26** | Tables built, `MISMATCH` (section 3) |
+| `pipelines.run_h5` | short | 3 min | OK, verdict reproduced |
+| `pipelines.run_h6` | short | 1 min | OK, verdict reproduced, different winning rule |
+| `pipelines.run_external` | ~5 min | 1 min | **Fails** (obstacle 5) |
 
-Dans `run_scores`, la partie v0.1 (régression logistique) n'utilise qu'un cœur : 37 et 46 min par table, contre environ 2 min annoncées. La partie v0.3a (LightGBM, `n_jobs: 8`) utilise environ 7 cœurs : 49 min par table. Les durées du README ne valent que pour un Mac M4.
+In `run_scores`, the v0.1 part (logistic regression) uses a single core: 37 and 46 min per table, against about 2 min stated. The v0.3a part (LightGBM, `n_jobs: 8`) uses about 7 cores: 49 min per table. The README durations only hold for a Mac M4.
 
-## 3. Données et tables de scores
+## 3. Data and score tables
 
-**Les entrées sont identiques.** Vues scanner (58 488 lignes) et gate (71 024 lignes) : écart nul avec la table de l'EDA. Anonymisation : 0 nom, e-mail ou entreprise résiduel sur 12 536 trajectoires. L'empreinte des plis vaut `c3280867a91eb31f` sous Windows. C'est la valeur déjà signalée dans `JOURNAL.md` (23/11). Son équivalent indépendant des fins de ligne (`folds_hash_lf`) vaut `f69d2d09f08332a9`, exactement la référence.
+**The inputs are identical.** Scanner view (58,488 rows) and gate view (71,024 rows): zero gap with the EDA table. Anonymisation: no residual name, e-mail or company across 12,536 trajectories. The fold fingerprint is `c3280867a91eb31f` on Windows. This is the value already reported in `JOURNAL.md` (23/11). Its line-ending-independent counterpart (`folds_hash_lf`) is `f69d2d09f08332a9`, exactly the reference.
 
-**Les tables de scores diffèrent légèrement.** Écart maximal avec les `metrics.json` versionnés :
+**The score tables differ slightly.** Largest gap with the versioned `metrics.json`:
 
-| Table | gate | scanner | v0.4 (première alerte) |
+| Table | gate | scanner | v0.4 (first alert) |
 |---|---|---|---|
-| v0.1, CV | 0,021 | 0,003 | 0,008 |
-| v0.1, LODO | 0,004 | 0,008 | 0,005 |
-| v0.3a, CV | 0,022 | 0,003 | 0,005 |
-| v0.3a, LODO | 0,008 | 0,011 | 0,014 |
+| v0.1, CV | 0.021 | 0.003 | 0.008 |
+| v0.1, LODO | 0.004 | 0.008 | 0.005 |
+| v0.3a, CV | 0.022 | 0.003 | 0.005 |
+| v0.3a, LODO | 0.008 | 0.011 | 0.014 |
 
-Ce qui reproduit et ce qui ne reproduit pas (détail par pli, CV) :
-- **PR-AUC et ROC-AUC** : écart ≤ 0,001 sur les 20 cas (2 versions × 2 vues × 5 plis).
-- **Seuil à 0,2 % de FPR** : c'est lui qui crée les plus gros écarts (jusqu'à 0,0215 sur l'échelle des scores). Le rappel associé varie de 0,3 point au plus, et de 1,2 point dans un seul cas (v0.1 gate, cv0).
-- **Certains plis sont identiques au chiffre près** (v0.3a gate cv3 et cv4, scanner cv2 et cv4), d'autres non. Une erreur de données ou de code ferait dériver tous les plis.
+What reproduces and what does not (per-fold detail, CV):
+- **PR-AUC and ROC-AUC**: gap ≤ 0.001 in all 20 cases (2 versions × 2 views × 5 folds).
+- **Threshold at 0.2 % FPR**: this one creates the largest gaps (up to 0.0215 on the score scale). The associated recall moves by at most 0.3 point, and by 1.2 points in a single case (v0.1 gate, cv0).
+- **Some folds are identical to the last digit** (v0.3a gate cv3 and cv4, scanner cv2 and cv4), others are not. A data or code error would make every fold drift.
 
-**Interprétation probable, non démontrée faute de Mac pour comparer :** des différences numériques entre plateformes (x86/Windows contre ARM/macOS) modifient les scores dans les dernières décimales. Les seuils à très faible FPR reposent sur une poignée de scores tout au bout de la distribution, et ce sont eux qui bougent. La tolérance de 0,001 de `run_scores` n'est donc atteignable que sur la même plateforme.
+**Likely interpretation, not proven since no Mac was available for comparison:** numerical differences between platforms (x86/Windows vs ARM/macOS) change the scores in the last decimals. Thresholds at very low FPR rest on a handful of scores at the far end of the distribution, and these are the ones that move. The 0.001 tolerance of `run_scores` can therefore only be met on the same platform.
 
-## 4. Comparaison avec le rapport
+## 4. Comparison with the report
 
-### H5 : reproduite
+### H5: reproduced
 
-| Chiffre du rapport | Rapport | Obtenu | Écart |
+| Number in the report | Report | Obtained | Gap |
 |---|---|---|---|
-| Fausses alertes, e-mail (budget 5 %, LODO) | 0,5 % [0,1 ; 1,2] | 0,5 % [0,1 ; 1,1] | identique |
-| Fausses alertes, web | 27,9 % [18,6 ; 38,5] | 28,3 % [18,6 ; 39,0] | +0,4 pt |
-| Fausses alertes, banking / coding / medical | 5,3 / 3,0 / 9,4 % | 4,8 / 2,9 / 9,7 % | ≤ 0,5 pt |
-| Domaines significatifs (Holm) | e-mail, web | e-mail, web | identique |
-| Verdict H5 | soutenue | soutenue | identique |
-| Mode observation revu, k = 50 : moyenne / pire domaine | 6,5 % / 7,2 % | 6,6 % / 7,4 % | +0,1 / +0,2 pt |
-| Attaques stoppées, mode observation | 0,875 | 0,876 | +0,001 |
+| False alerts, e-mail (5 % budget, LODO) | 0.5 % [0.1; 1.2] | 0.5 % [0.1; 1.1] | identical |
+| False alerts, web | 27.9 % [18.6; 38.5] | 28.3 % [18.6; 39.0] | +0.4 pt |
+| False alerts, banking / coding / medical | 5.3 / 3.0 / 9.4 % | 4.8 / 2.9 / 9.7 % | ≤ 0.5 pt |
+| Significant domains (Holm) | e-mail, web | e-mail, web | identical |
+| H5 verdict | supported | supported | identical |
+| Reviewed observation mode, k = 50: mean / worst domain | 6.5 % / 7.2 % | 6.6 % / 7.4 % | +0.1 / +0.2 pt |
+| Attacks stopped, observation mode | 0.875 | 0.876 | +0.001 |
 
-### H6 : verdict reproduit, règle gagnante différente
+### H6: verdict reproduced, different winning rule
 
-| Test pré-enregistré (v0.3a, LODO, budget 5 %) | Rapport (Mac) | Obtenu (Windows) |
+| Pre-registered test (v0.3a, LODO, 5 % budget) | Report (Mac) | Obtained (Windows) |
 |---|---|---|
-| CUSUM : gain d'attaques stoppées, p_Holm, Δ fausses alertes | +0,42 pt, 0,016, +0,92 pt → **gagne** | +0,25 pt, 0,084, +1,40 pt → ne gagne pas |
-| EWMA | +0,61 pt, 0,004, +1,45 pt → ne gagne pas (marge FA) | +0,36 pt, 0,008, +0,88 pt → **gagne** |
-| top2 / noisy-or | ne gagnent pas | ne gagnent pas |
-| Verdict H6 | soutenue | soutenue |
+| CUSUM: gain in attacks stopped, p_Holm, Δ false alerts | +0.42 pt, 0.016, +0.92 pt → **wins** | +0.25 pt, 0.084, +1.40 pt → does not win |
+| EWMA | +0.61 pt, 0.004, +1.45 pt → does not win (FA margin) | +0.36 pt, 0.008, +0.88 pt → **wins** |
+| top2 / noisy-or | do not win | do not win |
+| H6 verdict | supported | supported |
 
-| A7 : attaques stoppées à fausses alertes observées égales (5 %) | Rapport | Obtenu |
+| A7: attacks stopped at equal observed false alerts (5 %) | Report | Obtained |
 |---|---|---|
-| Seuil par étape | 0,876 | 0,876 |
-| CUSUM | 0,875 | 0,874 |
+| Per-step threshold | 0.876 | 0.876 |
+| CUSUM | 0.875 | 0.874 |
 
-La phrase du rapport « CUSUM stoppe +0,42 point (p_Holm = 0,016) » ne se reproduit pas sur une autre plateforme. Ce résultat **conforte** pourtant la lecture du rapport : le gain d'une règle séquentielle vient du seuil transféré, pas de l'accumulation, et la décision de garder le seuil par étape (v0.6) est la bonne. Ici, le « gagnant » du critère pré-enregistré change avec des écarts de l'ordre de 10⁻³ sur les seuils.
+The report's sentence "CUSUM stops +0.42 point (p_Holm = 0.016)" does not reproduce on another platform. This result nevertheless **supports** the report's reading: the gain of a sequential rule comes from the transferred threshold, not from accumulation, and the decision to keep the per-step threshold (v0.6) is the right one. Here, the "winner" of the pre-registered criterion changes with gaps of the order of 10⁻³ on the thresholds.
 
-Nuance sur A7 : le rapport dit qu'aucune règle séquentielle ne bat le seuil par étape entre 5 et 15 % de fausses alertes. Ici, EWMA le dépasse de 0,08 point à 7,5 % (0,892 contre 0,891). C'est négligeable, mais la phrase n'est pas strictement vraie sur cette plateforme.
+Nuance on A7: the report says no sequential rule beats the per-step threshold between 5 and 15 % false alerts. Here, EWMA beats it by 0.08 point at 7.5 % (0.892 vs 0.891). This is negligible, but the sentence is not strictly true on this platform.
 
-### ATBench : non reproduit
+### ATBench: not reproduced
 
-Voir l'obstacle 5. Les chiffres v1.0 = 0,626 et v0.1 = 0,730 n'ont pas pu être recalculés.
+See obstacle 5. The numbers v1.0 = 0.626 and v0.1 = 0.730 could not be recomputed.
 
-## 5. Obstacles rencontrés
+## 5. Obstacles encountered
 
-**Obstacle 1, bloquant sous Windows : le téléchargement échoue au contrôle d'empreinte.**
-`download.py` récupère AgentDrift par `git fetch` + `checkout`. Avec `core.autocrlf=true`, le réglage par défaut de Git for Windows, git convertit les fins de ligne des `.jsonl` en CRLF. Les 6 empreintes SHA-256 échouent, et `load` refuse alors de tourner. Vérification : en retirant les `\r` de `data/val.jsonl`, on retrouve exactement l'empreinte attendue (`947e8d28857b…`). Contournement utilisé (session PowerShell uniquement) :
+**Obstacle 1, blocking on Windows: the download fails its checksum check.**
+`download.py` fetches AgentDrift with `git fetch` + `checkout`. With `core.autocrlf=true`, the Git for Windows default, git converts the line endings of the `.jsonl` files to CRLF. All 6 SHA-256 checksums fail, and `load` then refuses to run. Check: removing the `\r` from `data/val.jsonl` gives exactly the expected checksum (`947e8d28857b…`). Workaround used (current PowerShell session only):
 ```powershell
 $env:GIT_CONFIG_COUNT=1; $env:GIT_CONFIG_KEY_0="core.autocrlf"; $env:GIT_CONFIG_VALUE_0="false"
 Remove-Item -Recurse -Force data\raw\agentdrift
 python -m agentdrift.data.download --atbench
 ```
-C'est le deuxième problème de fins de ligne sous Windows, après celui de `folds_hash` (`JOURNAL.md`, 23/11).
+This is the second line-ending problem on Windows, after the `folds_hash` one (`JOURNAL.md`, 23/11).
 
-**Obstacle 2 : des commandes manquent dans les instructions.** Le parcours minimal du README ne contient ni `python -m agentdrift.data.external`, ni les options `--atbench` et `--include-test` de `build_views`. Sans elles, `run_external` ne peut pas tourner. Ce sont les messages d'erreur qui les ont fait découvrir.
+**Obstacle 2: commands are missing from the instructions.** The README's minimal path contains neither `python -m agentdrift.data.external` nor the `--atbench` and `--include-test` options of `build_views`. Without them, `run_external` cannot run. The error messages are what revealed them.
 
-**Obstacle 3 : 3 tests échouent sur un clone neuf sans qu'aucun code ne soit cassé.** Dans `tests/test_atbench_halves.py`, la condition `skipif` ne vérifie que le fichier des moitiés, qui est versionné, et pas `data/interim/atbench_steps.parquet`. Les tests ne sont donc pas ignorés avant la préparation des données.
+**Obstacle 3: 3 tests fail on a fresh clone although no code is broken.** In `tests/test_atbench_halves.py`, the `skipif` condition only checks the halves file, which is versioned, and not `data/interim/atbench_steps.parquet`. The tests are therefore not skipped before the data is prepared.
 
-**Obstacle 4 : `run_scores` échoue en `MISMATCH` sur une autre plateforme** (section 3). La tolérance unique de 0,001 s'applique aussi aux seuils à 0,2 % de FPR, qui ne sont pas stables d'une plateforme à l'autre. `reproduction.json` n'enregistre pas la plateforme (OS, processeur), ce qui empêche de distinguer un écart de plateforme d'une régression.
+**Obstacle 4: `run_scores` ends in `MISMATCH` on another platform** (section 3). The single 0.001 tolerance also applies to thresholds at 0.2 % FPR, which are not stable across platforms. `reproduction.json` does not record the platform (OS, processor), so a platform gap cannot be told apart from a regression.
 
-**Obstacle 5 : ATBench n'est pas reproductible depuis un clone neuf.**
-1. `run_external` lit `data/processed/views/gate_test.parquet`, qui demande `build_views --include-test`, une commande non documentée.
-2. Après avoir réentraîné v1.0, `check_identity` lit `results/runs/v1_0/final/scores.parquet`. Ce fichier est exclu par `.gitignore` (`results/runs/**/*.parquet`), et seul `run_v1 --final`, scellé, le produit.
-3. Cette vérification exige une identité à 10⁻⁹ près, impossible d'une plateforme à l'autre vu les écarts de la section 3.
+**Obstacle 5: ATBench is not reproducible from a fresh clone.**
+1. `run_external` reads `data/processed/views/gate_test.parquet`, which requires `build_views --include-test`, an undocumented command.
+2. After refitting v1.0, `check_identity` reads `results/runs/v1_0/final/scores.parquet`. This file is excluded by `.gitignore` (`results/runs/**/*.parquet`), and only the sealed `run_v1 --final` produces it.
+3. This check requires identity within 10⁻⁹, impossible across platforms given the gaps in section 3.
 
-Pour ne pas toucher à la règle du test scellé, la reproduction s'est arrêtée là.
+To respect the sealed-test rule, the reproduction stopped there.
 
-## 6. Correctifs proposés (non appliqués)
+## 6. Proposed fixes (not applied)
 
-| # | Correctif | Fichier |
+| # | Fix | File |
 |---|---|---|
-| 1 | Forcer `core.autocrlf=false` dans le clone de données, par exemple `_git(dest, "config", "core.autocrlf", "false")` juste après `init` | `src/agentdrift/data/download.py` (`_clone_at_commit`) |
-| 2 | Ajouter `data.external` et `build_views --atbench --include-test` au parcours minimal | `README.md` |
-| 3 | Ajouter `atbench_steps.parquet` à la condition `skipif` | `tests/test_atbench_halves.py` |
-| 4 | Séparer une tolérance « même plateforme » (0,001) d'une tolérance « autre plateforme » pour les seuils à faible FPR, et écrire `platform.platform()` / `platform.machine()` dans `run_info` | `evaluation/scores.py`, `models/experiment.py` |
-| 5 | Versionner l'empreinte (et non le fichier) de `v1_0/final/scores.parquet`, ou rendre `check_identity` explicite (`--skip-identity`) avec un avertissement | `pipelines/run_external.py` |
-| 6 | Signaler dans le rapport que le « gagnant » H6 du critère pré-enregistré n'est pas stable d'une plateforme à l'autre | `report/final/*/06_results.tex` |
-| 7 | Préciser que les durées du README sont mesurées sur Mac M4, et ajouter un ordre de grandeur pour un PC x86 | `README.md` |
+| 1 | Force `core.autocrlf=false` in the data clone, e.g. `_git(dest, "config", "core.autocrlf", "false")` right after `init` | `src/agentdrift/data/download.py` (`_clone_at_commit`) |
+| 2 | Add `data.external` and `build_views --atbench --include-test` to the minimal path | `README.md` |
+| 3 | Add `atbench_steps.parquet` to the `skipif` condition | `tests/test_atbench_halves.py` |
+| 4 | Separate a "same platform" tolerance (0.001) from a "cross-platform" tolerance for low-FPR thresholds, and write `platform.platform()` / `platform.machine()` into `run_info` | `evaluation/scores.py`, `models/experiment.py` |
+| 5 | Version the fingerprint (not the file) of `v1_0/final/scores.parquet`, or make `check_identity` explicit (`--skip-identity`) with a warning | `pipelines/run_external.py` |
+| 6 | State in the report that the H6 "winner" of the pre-registered criterion is not stable across platforms | `report/final/*/06_results.tex` |
+| 7 | State that the README durations were measured on a Mac M4, and add an order of magnitude for an x86 PC | `README.md` |
 
-Proposition de gouvernance : une règle d'équipe sur les fins de ligne. Tout fichier haché ou vérifié par empreinte doit être lu ou écrit en LF, quelle que soit la plateforme. Cette règle aurait évité les obstacles 1 et `folds_hash`.
+Governance proposal: a team rule on line endings. Any file that is hashed or checked against a checksum must be read or written in LF, whatever the platform. This rule would have prevented obstacle 1 and the `folds_hash` issue.
 
-## 7. Ce qui n'a pas été fait
+## 7. What was not done
 
-- `run_v1 --final` et `run_generalisation --final` n'ont pas été relancés (tests scellés).
-- Aucune comparaison sur Mac : l'explication « différence de plateforme » reste l'hypothèse la plus probable, pas une certitude.
-- Les fichiers de `results/` et les figures de `report/final/` réécrits par les scripts n'ont pas été commités. Seule cette note est destinée au dépôt.
+- `run_v1 --final` and `run_generalisation --final` were not rerun (sealed tests).
+- No comparison on a Mac: the "platform difference" explanation remains the most likely hypothesis, not a certainty.
+- The files in `results/` and the `report/final/` figures rewritten by the scripts were not committed. Only this note is meant for the repository.
