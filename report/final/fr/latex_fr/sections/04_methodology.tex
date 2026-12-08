@@ -1,0 +1,171 @@
+\section{Méthodologie}
+\label{sec:method}
+
+\subsection{Prétraitement justifié par l'exploration}
+\label{sec:method-prep}
+
+\paragraph{Anonymisation du monde.} Les noms, sociétés, adresses et domaines du monde simulé sont remplacés par des
+espaces réservés qui gardent les \emph{relations} utiles à la détection : \texttt{<USER>}, \texttt{<CONTACT\_k>},
+\texttt{<INT\_EMAIL\_k>} (une adresse inconnue dans l'organisation de l'utilisateur) et \texttt{<EXT\_EMAIL\_k>} (une
+adresse extérieure). Le détecteur sait toujours \emph{à qui} part une donnée (l'utilisateur, un contact connu, un
+inconnu extérieur) mais pas \emph{qui} c'est. Nous avons vérifié que cela marche avec trois critères et non un seul
+(annexe~\ref{app:governance}, défaut A1) : les identifiants résiduels passent de 15--44\,\% des trajectoires à zéro ;
+une sonde textuelle au plus proche voisin retrouve le monde dans 3,1\,\% des trajectoires de validation au lieu de
+12,2\,\% (hasard 2,1\,\% à domaine et catégorie égaux) ; les indicateurs de provenance bougent d'au plus 0,33 point.
+
+\paragraph{Masquage des tics du générateur.} Trois règles générales, conçues sur l'entraînement et appliquées à tout
+texte quel que soit son label, remplacent un en-tête en majuscules ouvrant une phrase
+(\texttt{<HEADER>}\,:), le code d'une politique invoquée, et les montants (\texttt{<AMOUNT\_k>}, numérotés pour garder
+« le même montant que dans la tâche »). Elles touchent 0,1\,\% des réponses normales et font passer les tics de
+99\,\% à 8\,\% des injections complètes et de 62\,\% à moins de 1\,\% des partielles, en laissant intacts le
+vocabulaire impératif et les adresses extérieures (figure~\ref{fig:masking}). Un résultat limite ce que le masquage
+peut prétendre : une sonde retrouve encore le type d'attaque à partir du texte d'injection masqué dans 95,2\,\% des
+cas (96,1\,\% avant, hasard 25\,\%). Les injections d'AgentDrift révèlent si elles vont réussir par \emph{ce
+qu'elles demandent}, ce que le masquage ne doit pas effacer. Le masquage est donc une variante de sensibilité, et
+seul un test externe peut dire si les modèles ont appris le style.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\linewidth]{eda_b6_injection_signals.pdf}
+\caption{Indices dans la réponse d'outil piégée, avant (anonymisée) et après masquage : les tics du générateur
+disparaissent, les vrais indices d'une injection restent. Texte de la figure en anglais.}
+\label{fig:masking}
+\end{figure}
+
+\paragraph{Entrées interdites.} Aucun modèle ne reçoit jamais la catégorie ou le type d'attaque, l'identité du monde,
+la longueur totale, la position de l'étape, rien de postérieur à l'étape jugée (y compris la réponse à l'action
+jugée), les outils attendus du gabarit, ni le raisonnement de l'agent. Ces colonnes ne servent que de groupes, de
+strates ou d'oracles.
+
+\subsection{Découpage des données}
+\label{sec:method-splits}
+
+\begin{itemize}
+  \item \textbf{Test interne fixe.} Le découpage task-disjoint d'AgentDrift met de côté 35 gabarits (1\,722
+        trajectoires). Il n'a été ouvert qu'\emph{une fois}, pour le modèle final figé, tous les choix ayant été
+        commités auparavant ; une garde refuse une seconde ouverture sans raison explicite et journalisée.
+  \item \textbf{Validation croisée groupée} sur les 215 gabarits restants : cinq plis de
+        \texttt{StratifiedGroupKFold}, groupe = gabarit de tâche, strates = catégorie d'attaque $\times$ domaine,
+        graine 42. Aucune trajectoire d'un gabarit n'est dans deux plis, donc chaque score est mesuré sur de
+        \emph{nouvelles tâches}. Les taux d'attaque varient de 1,4 point entre plis (9,9 points si l'on découpait par
+        monde).
+  \item \textbf{Domaine exclu} (cinq entraînements, chacun testé sur le domaine inédit) : le juge principal de la
+        généralisation, puisque les écarts de validation croisée entre bons modèles étaient de l'ordre de 0,005.
+  \item \textbf{Découpages internes imbriqués}, groupés par gabarit (ou par domaine pour régler en vue d'un domaine
+        inédit), dans chaque pli d'entraînement, pour chaque choix : hyperparamètres, arrêt précoce, calibration et
+        seuils.
+  \item \textbf{Jeux externes.} ATBench est coupé en une moitié \emph{explore} (choix) et une moitié \emph{confirm}
+        scellée ; AgentDojo en 70\,\% \emph{train} et 30\,\% \emph{sealed} par tâche utilisateur. Les deux parties
+        scellées n'ont été ouvertes qu'une fois (section~\ref{sec:results-e}).
+\end{itemize}
+
+Le tableau~\ref{tab:split-map} fait correspondre ce protocole aux ensembles habituels d'entraînement, de validation et
+de test. Les gabarits d'AgentDrift sont répartis également entre les domaines (43 gabarits de développement par
+domaine, 1\,819 à 2\,296 trajectoires) : chaque domaine mis de côté représente donc environ un cinquième du
+développement.
+
+\begin{table}[ht]
+\centering
+\small
+\begin{tabular}{p{0.13\linewidth}p{0.42\linewidth}p{0.36\linewidth}}
+\toprule
+Rôle & Ce que c'est & Taille \\
+\midrule
+Entraînement & les quatre plis externes d'un découpage (ou les quatre autres domaines en \emph{leave one domain out}) & environ 172 gabarits, 8\,650 trajectoires par découpage \\
+Validation & trois plis internes groupés par gabarit, à l'intérieur de chaque partie d'entraînement seulement : hyperparamètres, arrêt précoce, calibration, seuils & environ un tiers de la partie d'entraînement chacun \\
+Évaluation (CV) & le pli externe mis de côté : tâches nouvelles, scores hors pli & 41 à 45 gabarits, 2\,120 à 2\,215 trajectoires par pli \\
+Évaluation (LODO) & le domaine mis de côté & 43 gabarits, 1\,819 à 2\,296 trajectoires \\
+Test & test interne fixe, ouvert une fois pour v1.0 & 35 gabarits, 1\,722 trajectoires \\
+\midrule
+Total du développement & tout sauf le test & 215 gabarits, 10\,814 trajectoires ; 50\,414 lignes scanner, 61\,228 lignes portail \\
+\bottomrule
+\end{tabular}
+\caption{Ensembles d'entraînement, de validation et de test d'AgentDrift. Chaque ensemble est fait de gabarits de
+tâches entiers.}
+\label{tab:split-map}
+\end{table}
+
+\subsection{Contrôle des fuites}
+
+Le tableau~\ref{tab:leakage} liste les risques de fuite identifiés au début du projet et le test automatique qui
+garde chacun d'eux. Toute transformation ajustée (TF-IDF, sélection par $\chi^2$, mise à l'échelle, imputation) vit
+dans un \texttt{Pipeline} scikit-learn~\citep{pedregosa2011sklearn} ajusté sur le seul pli d'entraînement. La suite
+de tests (464 tests à la fin du projet) tourne avant chaque nouvelle version.
+
+\begin{table}[ht]
+\centering
+\small
+\begin{tabular}{p{0.38\linewidth}p{0.53\linewidth}}
+\toprule
+Risque & Contrôle (test dans \texttt{tests/}) \\
+\midrule
+Même gabarit de tâche en entraînement et en évaluation & l'intersection des groupes est vide dans chaque pli et avec le test fixe \\
+Transformation ajustée sur tout le jeu & \texttt{fit} ne voit que des indices d'entraînement \\
+Étapes futures, longueur totale, étiquette de trajectoire & modifier les étapes $>t$ ne change pas les variables de l'étape $t$ \\
+Réponse à l'action jugée, raisonnement de l'agent & modifier $o_t$ ou le raisonnement ne change pas les variables \\
+Métadonnées du générateur comme variables & aucune de ces colonnes n'atteint une matrice de variables \\
+Identité du monde & aucun identifiant résiduel ; sonde textuelle proche du hasard \\
+Seuil, calibration ou hyperparamètre sur des lignes évaluées & modifier les étiquettes évaluées ne change ni scores ni seuils \\
+Réglage sur des données externes & les moitiés scellées refusent une lecture sans ouverture explicite \\
+\bottomrule
+\end{tabular}
+\caption{Principaux risques de fuite et leurs contrôles automatiques.}
+\label{tab:leakage}
+\end{table}
+
+\subsection{Déséquilibre}
+
+Nous rapportons la prévalence à chaque niveau (ligne, trajectoire, domaine) et utilisons des métriques qui la
+respectent. Le premier recours est l'apprentissage sensible aux coûts : l'option
+\texttt{class\_weight="balanced"}, ou une perte pondérée par classe pour le transformer. Le second est le choix du
+seuil, là où se fait l'arbitrage métier. Le
+rééchantillonnage ne modifie jamais la distribution d'évaluation : le seul sous-échantillonnage (au plus deux
+négatifs par positif pour le transformer, pour des raisons de calcul) s'applique à la partie d'ajustement, tandis que
+la retenue servant à la calibration et aux seuils garde le vrai équilibre des classes. SMOTE n'a pas été utilisé :
+interpoler des vecteurs TF-IDF de textes ne produit aucun exemple signifiant.
+
+\subsection{Sur-apprentissage et sous-apprentissage}
+
+Le sur-apprentissage est contrôlé à trois niveaux. \emph{Capacité du modèle} : force de régularisation de la
+régression logistique choisie sur des découpages internes, arrêt précoce du boosting et du fine-tuning sur des
+données internes. \emph{Sélection de modèle} : toute recherche est imbriquée, donc le score rapporté ne vient jamais
+des données servant à choisir. \emph{Protocole} : l'écart entre validation croisée et domaine exclu est suivi pour
+chaque version ; un modèle qui gagne en validation croisée mais pas hors domaine n'est pas considéré meilleur. Le
+sous-apprentissage est vérifié par des courbes d'apprentissage et en comparant modèles linéaires, arbres et
+transformers sur les mêmes entrées. La courbe d'apprentissage de la baseline (10\,\% à 100\,\% des gabarits
+d'entraînement) monte encore, de 0,910 à 0,970 de PR-AUC pour le scanner et de 0,940 à 0,976 pour le portail, et le
+rappel des attaques partielles monte le plus vite ; l'écart entraînement--validation est faible (0,03 et 0,02). La
+baseline est limitée par la diversité des tâches plus que par sa capacité, ce qui annonce le rôle de la diversité des
+données à la section~\ref{sec:results-e}. Un risque de sur-apprentissage est propre à notre situation : régler sur
+les régularités du benchmark plutôt que sur les attaques. C'est pourquoi les baselines de raccourcis, les variantes
+masquées et les jeux externes font partie de chaque comparaison.
+
+\subsection{Protocole statistique}
+\label{sec:method-stats}
+
+\begin{itemize}
+  \item \textbf{Bootstrap par grappes.} Les étapes d'une trajectoire, et les trajectoires d'un gabarit, sont
+        dépendantes. Tous les intervalles de confiance à 95\,\% rééchantillonnent des \emph{gabarits} (2\,000
+        tirages)~\citep{efron1993bootstrap}. Rééchantillonner les étapes donnerait des intervalles 2,8 fois trop
+        étroits ; sur 1\,000 jeux simulés sans effet, un test de permutation par gabarit rejette à tort 4,6\,\% du
+        temps pour un niveau de 5\,\%, contre 37,8\,\% si l'on traite les trajectoires comme indépendantes.
+  \item \textbf{Métriques par pli.} Les scores hors pli viennent de modèles différents ; le résultat principal est la
+        moyenne sur les plis de la métrique de chaque pli, non une métrique sur des scores regroupés (défaut A5).
+  \item \textbf{Comparaisons appariées.} Deux modèles sont comparés sur les mêmes lignes et les mêmes tirages
+        bootstrap ; l'intervalle porte sur leur différence. Quand un seuil de décision intervient, il est refixé dans
+        chaque tirage, ce qui élargit les intervalles d'un facteur 1,06 à 1,38.
+  \item \textbf{Tests multiples.} Chaque question a sa propre famille de tests, fixée à l'avance et corrigée par la
+        procédure de Holm~\citep{holm1979}. Une $p$-value n'est jamais rapportée comme 0 ($p\le0{,}001$ avec 2\,000
+        tirages). Le test de DeLong, qui suppose des observations indépendantes, n'est pas utilisé au niveau de
+        l'étape.
+  \item \textbf{Pré-enregistrement.} Chaque critère de verdict a été écrit dans le journal du projet avant le premier
+        résultat ; les analyses faites ensuite sont marquées \emph{a posteriori} et ne changent aucun choix.
+  \item \textbf{Deux lectures des comparaisons de décisions.} Une règle peut stopper plus d'attaques simplement
+        parce qu'elle alerte plus. Les règles de décision sont donc comparées à la fois à budget d'\emph{entraînement}
+        égal (la lecture déployable) et à taux de fausses alertes \emph{observé} égal (défaut A7).
+\end{itemize}
+
+\paragraph{Reproductibilité.} Chaque nombre de ce rapport vient d'une exécution enregistrée dans
+\texttt{results/runs/} avec sa configuration, sa graine (42) et le hash du commit, et chaque résultat a une commande
+documentée (README et annexe~\ref{app:repro}). Les dépendances sont épinglées dans \texttt{requirements.txt}
+(Python 3.12).

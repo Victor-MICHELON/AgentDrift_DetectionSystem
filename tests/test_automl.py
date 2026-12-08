@@ -5,7 +5,6 @@ import json
 
 import numpy as np
 import optuna
-import pandas as pd
 import pytest
 from sklearn.metrics import average_precision_score
 

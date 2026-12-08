@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from agentdrift.features.provenance import (CUE_COLUMNS, PROVENANCE_COLUMNS, InjectionCuesBlock, ProvenanceBlock,
+from agentdrift.features.provenance import (CUE_COLUMNS, InjectionCuesBlock, ProvenanceBlock,
                                             amounts, cues_row, leaf_values, provenance_row)
 from agentdrift.features.structural import (STRUCTURE_COLUMNS, StructureBlock, ToolNameBlock, parse_history, risk_of,
                                             structure_row)

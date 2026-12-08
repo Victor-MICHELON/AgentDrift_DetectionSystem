@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 from scipy.stats import spearmanr
 
-from agentdrift.evaluation.metrics import (brier_score, calibration_metrics, expected_calibration_error,
+from agentdrift.evaluation.metrics import (brier_score, expected_calibration_error,
                                            is_probability, reliability_table)
 from agentdrift.features.views import feature_columns
 from agentdrift.models import baselines as B
@@ -183,7 +183,6 @@ def test_harness_writes_selected_c_and_calibration_metrics_per_split():
 
 
 def test_no_calibration_metric_for_a_decision_function():
-    from tests.test_experiment import Spy
     _, met = run(cfg("tests.test_experiment:spy", threshold_source="train"))
     assert all(f["brier"] is not None for f in met["folds"])  # Spy outputs probabilities
     oof = pd.DataFrame({"s": [-3.0, 2.0]})

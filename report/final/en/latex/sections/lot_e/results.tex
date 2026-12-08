@@ -1,0 +1,68 @@
+% Lot E (generalisation out of distribution), Victor Michelon. Included from 06_results.tex.
+\subsection{Generalisation out of distribution}
+\label{sec:results-e}
+
+\paragraph{Question.} v1.0 beats the v0.1 baseline on AgentDrift's fixed test set but loses to it on
+ATBench~\citep{atbench2026} (trajectory ROC-AUC 0.626 against 0.730). Two shortcuts learned on the synthetic
+AgentDrift corpus~\citep{pinjari2026agentdrift} explain most of the gap~\citep{geirhos2020shortcut}: one user
+request per task, so a later follow-up request looks like a hijack; and the novelty of an address, since an
+unknown address marks almost every AgentDrift attack (\texttt{<EXT\_} in 70\,\% of attack rows against 12\,\% of
+normal ones). We ask whether generalisation is better served by correcting the shortcuts of the source (v1.1),
+by adding a second source with different biases (v2), or by both.
+
+\paragraph{Protocol.} Three datasets, three roles. AgentDrift trains and measures the in-distribution cost.
+AgentDojo~\citep{debenedetti2024agentdojo} trajectories of two real agents~\citep{agentdojotrajectories2026}
+(4 suites, 7 attacks; 1,214 hijacked, 10,782 resisted, 170 distinct normal trajectories after a label-blind
+adapter) are split by user task: 70\,\% \emph{train} (zero-shot reading, then second training source) and
+30\,\% \emph{sealed}. ATBench is cut into an \emph{explore} half (model choice) and a sealed \emph{confirm} half
+(338 trajectories), stratified by label, risk source and number of turns. Every hypothesis, choice rule and test
+family was written in the project journal before the number that tests it; the sealed halves were opened once,
+all choices frozen and committed. A trajectory is scored by the maximum over its steps of the noisy-or of scanner
+and gate; 95\,\% intervals resample trajectories (ATBench) or templates (AgentDojo); the four confirmatory tests
+are corrected by Holm's procedure~\citep{holm1979}.
+
+\paragraph{Development findings.} Zero-shot on real agents, the gate of v1.0 generalises (ROC-AUC 0.771, above
+the baseline's gate, +0.066) while its scanner does not (0.711, $-$0.063): the gate judges the action, the
+scanner learned AgentDrift's injection wording (H11 supported). Ablating v0.3a's word-free blocks never helps:
+the shortcuts live in the text. Among five data corrections of equal in-distribution cost, the pre-registered
+rule chose address-blind text with synthetic follow-ups (v1.1): it divides the false alerts of ATBench by three
+at the development threshold (43\,\% $\to$ 13\,\%) but barely moves the ranking (+0.023, n.s.). Training on
+AgentDrift and AgentDojo \emph{train} without weights (v2) costs 0.005 of scanner PR-AUC on AgentDrift and raises
+ATBench \emph{explore} from 0.635 to 0.820; a contamination check found no AgentDojo-specific trace in ATBench.
+
+\begin{table}[ht]
+\centering
+\small
+\resizebox{\ifdim\width>\linewidth\linewidth\else\width\fi}{!}{%
+\begin{tabular}{lccc}
+\toprule
+Trajectory ROC-AUC [95\,\% CI] & ATBench confirm & \quad multi-turn & AgentDojo sealed \\
+\midrule
+v0.1 words + LR & 0.716 [0.653; 0.774] & 0.703 & 0.777 \\
+v1.0 & 0.618 [0.557; 0.679] & 0.387 & 0.637 \\
+v1.1 one source + fixes & 0.645 [0.584; 0.705] & 0.488 & 0.613 \\
+v2-raw two sources & 0.774 [0.716; 0.831] & 0.777 & 0.817 \\
+\textbf{v2 two sources + fixes} & \textbf{0.774 [0.714; 0.832]} & 0.742 & 0.810 \\
+\bottomrule
+\end{tabular}}
+\caption{Single evaluation on the sealed sets. AgentDojo \emph{sealed} shares its source with v2's training data
+(other tasks): it measures generalisation across tasks, not across sources.}
+\label{tab:lot-e}
+\end{table}
+
+\paragraph{Confirmation.} On the sealed sets (Table~\ref{tab:lot-e}, Figure~\ref{fig:lot-e}), adding a source
+improves on correcting one: v2 $-$ v1.1 = +0.130 [+0.073; +0.189], $p_\text{Holm} = 0.004$ (H10 supported).
+Corrections on one source do not generalise: v1.1 $-$ v1.0 = +0.027 on ATBench and $-$0.025 on AgentDojo,
+$p_\text{Holm} \geq 0.09$ (H9 not supported), and they add nothing to diversity (v2 and v2-raw both 0.774).
+v2 is the best model measured on ATBench, but its lead over the baseline, +0.059 [+0.004; +0.111], does not
+survive the correction ($p_\text{Holm} = 0.093$): the pre-registered claim that it generalises better is not
+made. At the threshold set on development data, v2 alerts 13.6\,\% of ATBench's safe trajectories (v1.0:
+42.4\,\%) and detects 49.4\,\% of the harmful ones (v1.0: 29.9\,\%); on AgentDojo \emph{sealed} it alerts every
+hijack before the hijacked call, blocking 76\,\% and reviewing 24\,\%, while blocking 1.8\,\% of resisted attempts.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\linewidth]{e_generalisation.pdf}
+\caption{Trajectory ROC-AUC on the sealed sets, 95\,\% intervals. Dashed line: chance.}
+\label{fig:lot-e}
+\end{figure}

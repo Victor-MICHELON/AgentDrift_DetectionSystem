@@ -1,0 +1,19 @@
+% Lot C (advanced models), Bertrand Maigre. Included from 07_discussion.tex.
+\subsection{Advanced models: what to keep and what is left open}
+\label{sec:discussion-c}
+
+\paragraph{Recommended detector.} v0.3a on both views, combined by noisy-or at the first alert, is the strongest
+candidate from Lot C: best out of domain on each view, a 13\,ms decision, under two minutes of training per fold.
+DeBERTa is not kept as is: slower to train (about 30 minutes per fold) and weaker without the history, although its
+task--action coherence is exactly what H8 predicted.
+
+\paragraph{Limits.} (i) Thresholds transfer poorly to an unseen domain: 1.5\,\% observed FPR for a 1\,\% target
+(v0.3a scanner), 9--11\,\% false alerts for a 5\,\% budget at the first alert. Out of domain, the threshold is now
+the main weakness, more than the ranking. (ii) All data come from one generator; a stronger text model may read its
+style better. Masking and the position control show no effect, but only the external ATBench test can settle it.
+(iii) v0.3a was not tuned, and DeBERTa had 2 epochs (the second always best), one seed, sub-sampled negatives and no
+history: both are lower bounds. (iv) Delayed attacks remain the weak point out of domain (recall at 1\,\% FPR at best
+0.61 for the scanner, 0.46 for the gate).
+
+\paragraph{Next steps.} Feed the DeBERTa score to v0.3 as one more block (coherence plus history); per-domain or
+few-shot threshold recalibration; a causal sequence model for delayed attacks.

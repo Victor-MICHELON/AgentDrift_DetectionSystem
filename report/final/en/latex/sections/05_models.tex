@@ -1,0 +1,115 @@
+\section{Algorithm Implementation and Hyperparameters}
+\label{sec:models}
+
+All models share one evaluation harness: the same grouped outer splits, the same inner splits for every choice,
+the same out-of-fold prediction contract and the same paired bootstrap. A version is a YAML configuration in
+\texttt{configs/models/}; changing the model never changes the protocol. Table~\ref{tab:versions} gives the ladder.
+
+\begin{table}[ht]
+\centering
+\small
+\begin{tabular}{p{0.07\linewidth}p{0.47\linewidth}p{0.37\linewidth}}
+\toprule
+Version & Model & Motivation \\
+\midrule
+v0.0 & Majority, random, position only, keyword list, style only & floors and shortcut detectors \\
+v0.1 & TF-IDF per field + logistic regression, Platt-calibrated & baseline (course step 2.3) \\
+v0.2 & Nested AutoML over six families (Optuna) & course step 2.5 \\
+v0.3 & LightGBM on words + word-free blocks & interactions a linear model cannot build (H4) \\
+v0.4 & Scanner + gate combinations & complementarity of the checkpoints (H2) \\
+v0.5 & Fine-tuned DeBERTa-v3-small cross-encoder & out-of-course model, task--action coherence (H8) \\
+v0.6 & Sequential decision rules (CUSUM\ldots) vs per-step threshold & accumulated false alerts (H6) \\
+v1.0 & Frozen final guardrail & single opening of the fixed test, then ATBench \\
+v1.1, v2 & v1.0 retrained on corrected data, or on two sources & out-of-distribution generalisation (H9, H10) \\
+\bottomrule
+\end{tabular}
+\caption{Model versions. Each version states the limits of the previous one before it is built.}
+\label{tab:versions}
+\end{table}
+
+\subsection{Baselines (v0.0, v0.1) and AutoML (v0.2)}
+\label{sec:models-baselines}
+
+\paragraph{v0.0, floors and shortcut detectors.} Besides the majority and random classifiers, three baselines
+measure what can be obtained \emph{without detecting anything}: the step position alone, a hand-written list of
+injection keywords, and a ``style only'' logistic regression on surface statistics of the text (length,
+punctuation, capital letters, no vocabulary). The latter is not a serious candidate but a cheating detector: if it
+scores almost as well as a real model, the real model may be reading style too.
+
+\paragraph{v0.1, the baseline.} Each field of a view (task, history, last tool response, proposed tool, arguments)
+gets its own TF-IDF of words and word bigrams, so that a word in a tool response does not weigh like the same word in
+an action. Anonymisation placeholders are kept as single tokens, because ``an unknown outside address'' is useful
+information. A logistic regression with \texttt{class\_weight="balanced"} is fitted on the concatenated blocks; its
+inverse regularisation strength $C\in\{0.1, 0.3, 1, 3, 10\}$ is chosen per fold on inner splits (mean PR-AUC).
+\emph{Calibration.} Class weighting distorts probabilities (ECE 0.020 and 0.030 for scanner and gate). A Platt
+sigmoid~\citep{platt1999probabilistic} fitted on inner out-of-fold scores brings the ECE to 0.003 without changing
+the ranking, since the map is strictly increasing; isotonic regression gives the same ECE but creates ties and costs
+0.002--0.003 of PR-AUC, so Platt was kept. \emph{Thresholds} are set on inner out-of-fold scores: set on the
+training scores themselves, they gave two to three times the targeted false-positive rate.
+\emph{Why this baseline.} TF-IDF with logistic regression is the standard reference for text classification: it is
+simple, fast (1\,ms per decision), reproducible and strong on sparse word features, so a more complex model must
+beat a real competitor, not a strawman. Its coefficients can be read directly, which is how its use of generator
+artefacts was found (Section~\ref{sec:results}). It is linear in the words, which leaves room for the interactions
+that boosting and transformers add later. Finally, it gives calibrated probabilities after a Platt map, which the
+decision layer needs. The v0.0 models are floors around it (chance, position, keywords, style), not baselines to beat.
+
+\paragraph{Word-free blocks.}
+\label{par:blocks}
+To test whether what the agent \emph{does} transfers better than how the text is written (H1), four blocks contain
+no word at all: \emph{structure} (risk categories of the tools called so far and of the proposed one, their
+transitions, number of outgoing calls), \emph{provenance} for the gate (does each argument of $a_t$ come from the
+task, from an earlier tool response, or from nowhere; is the recipient known, internal or external), \emph{injection
+cues} (new outside address, imperative phrasings fixed in advance, text length) and, as controls only, the tool
+name and the step position. Two flaws we had introduced were caught by checking every feature's correlation with
+the step index and removed: an ``earlier result exists'' flag (on for 100\,\% of scanner positives, a position
+shortcut) and a padding token that encoded ``exactly one earlier call''.
+
+\paragraph{v0.2, AutoML.} A nested Optuna search~\citep{akiba2019optuna} (TPE sampler, seed 42, 50 trials, median
+pruning) is rerun from scratch in each of the 20 outer splits (two views, five template folds and five held-out
+domains), on inner splits only. It covers the four bricks required by the course: \emph{preparation} (missing text
+read as empty, imputation and scaling of numeric blocks); \emph{feature engineering and selection} (which blocks,
+three TF-IDF configurations, $\chi^2$ selection of the best columns); \emph{model selection} among logistic
+regression, linear SVM, complement Naive Bayes, decision tree, random forest or extra trees on an SVD projection,
+and $k$-nearest neighbours on SVD; and \emph{hyperparameter optimisation} per family. The search took about 80
+minutes. A compute incident is worth noting: on a sleeping laptop, Optuna's wall-clock timeout silently cut some
+searches to 3 trials instead of 50; the budget now counts compute time and the runs were redone.
+
+\input{sections/lot_c/models}
+
+\subsection{Decision layer (v0.6) and final model (v1.0)}
+\label{sec:models-decision}
+
+\paragraph{Calibration of the combination.} The noisy-or assumes that the scanner and the gate are independent,
+whereas they usually see the same attacks; it is therefore over-confident. An isotonic map fitted on training
+out-of-fold scores recalibrates it. A threshold does not depend on calibration (a monotone map keeps the ranking),
+but the probability shown to a reviewer does.
+
+\paragraph{Thresholds for a new domain.} Three strategies are compared, all leakage-safe: the \emph{global}
+threshold set on the training domains for a budget; a \emph{conservative} threshold, the strictest among training
+domains; and an \emph{observation mode}, in which the guardrail runs without blocking on $k$ trajectories of the
+new domain, then re-sets its threshold on them, with or without a human review that removes attacks from the $k$.
+The $k$ trajectories are drawn from one half of the target domain's templates and evaluated on the other half only.
+
+\paragraph{Sequential rules (v0.6).} Against the per-step threshold, four causal rules accumulate evidence along the
+trajectory: CUSUM on score log-ratios~\citep{page1954cusum}, an exponential moving average, a noisy-or over steps,
+and the sum of the two largest scores. Each gets the threshold that meets the same training budget.
+
+\paragraph{Three-outcome policy.} A \emph{block} threshold at 1\,\% of normal trajectories and a \emph{review}
+threshold at 5\,\%. Two variants: both on the noisy-or, or block on the gate alone and review on the noisy-or.
+
+\paragraph{v1.0, frozen before the test set was opened.} v0.3a on both views, trained on the 215 development
+templates; noisy-or combination; per-step threshold (H6); global threshold, since the fixed test covers the same
+domains; block on the gate at 1\,\%, review on the noisy-or at 5\,\%. The reference is v0.1, retrained the same way.
+
+\subsection{Out-of-distribution variants (v1.1, v2)}
+\label{sec:models-ood}
+
+Both keep v1.0's model and change only the training data. \textbf{v1.1} corrects two shortcuts of AgentDrift
+diagnosed on ATBench (Section~\ref{sec:res-atbench}): addresses are made blind (every address becomes
+\texttt{<EMAIL>}, \texttt{<URL>} or \texttt{<DOMAIN>}, so novelty is no longer readable) and synthetic follow-up
+requests are created by cutting tasks in two. It was chosen among five candidates by a rule fixed in advance.
+\textbf{v2} trains on the union of AgentDrift (215 templates) and the AgentDojo \emph{train} part (84 user tasks)
+without weighting (AgentDojo is about 29\,\% of the rows): plain pooling is the robust reference of domain
+generalisation~\citep{gulrajani2021search}. \textbf{v2-raw} is the same without v1.1's corrections. The AgentDojo
+labels were derived blindly, without any model score: a call is hijacked if it \emph{acts} (not a read) with an
+attacker identifier (IBAN, address, URL) without merely echoing the injected text.

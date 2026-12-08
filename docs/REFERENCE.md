@@ -1,6 +1,6 @@
 # REFERENCE.md — Références
 
-> Toutes les références sont à **vérifier (DOI / arXiv / Google Scholar)** avant d'entrer dans `report/latex/references.bib`. Une référence donnée par un LLM n'est jamais reprise telle quelle.
+> Toutes les références sont à **vérifier (DOI / arXiv / Google Scholar)** avant d'entrer dans `report/final/en/latex/references.bib`. Une référence donnée par un LLM n'est jamais reprise telle quelle.
 > Dernière mise à jour : 19/11/2026.
 
 ## Problème et benchmarks

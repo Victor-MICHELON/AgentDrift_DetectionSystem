@@ -1,0 +1,47 @@
+% Lot C (modèles avancés), Bertrand Maigre. Inclus depuis 05_models.tex.
+\subsection{Modèles avancés (v0.3--v0.5)}
+\label{sec:models-c}
+
+Tous les modèles ci-dessous tournent dans le harnais d'évaluation commun : découpages externes groupés (cinq plis par
+gabarit de tâche, et domaine exclu), découpages internes dans chaque pli d'entraînement pour chaque choix
+(hyperparamètres, arrêt précoce, calibration, seuils), et intervalles bootstrap appariés par gabarit. Le test fixe
+n'est jamais utilisé. Chaque critère de verdict a été écrit dans le journal du projet avant le premier résultat.
+
+\begin{sloppypar}
+\paragraph{Détecteurs publics (étape 1).} Deux classifieurs publics d'injection de prompt, épinglés à une révision,
+sont évalués sans réentraînement sur la réponse d'outil que lit le scanner : ProtectAI
+\texttt{deberta-v3-base-prompt-injection-v2} et deepset \texttt{deberta-v3-base-injection}. Seul le seuil d'alerte
+est fixé, sur les lignes d'entraînement.
+\end{sloppypar}
+
+\paragraph{v0.3, gradient boosting (H4).} \emph{v0.3a} ajuste LightGBM~\citep{ke2017lightgbm} directement sur le bloc
+de texte TF-IDF (20\,000 termes retenus par $\chi^2$ dans chaque pli) et les blocs sans mots
+(section~\ref{sec:models-baselines}) retenus par H1 pour chaque vue (portail : structure, provenance des arguments et indices
+d'injection ; scanner : indices d'injection). Ses paramètres ont été fixés avant tout résultat (taux d'apprentissage
+0,05, 31 feuilles, au moins 20 lignes par feuille, fraction de variables 0,5) ; le nombre d'arbres est choisi par arrêt
+précoce sur les découpages internes. \emph{v0.3b} empile LightGBM sur le score texte v0.1 hors pli et les blocs sans
+mots, monotone croissant en le score texte, avec 20 essais Optuna sur des découpages internes groupés par gabarit ou
+par domaine.
+
+\paragraph{v0.4, ensemble scanner + portail (H2).} Les scores du scanner et du portail d'un même modèle de base sont
+combinés à chaque point de décision par cinq règles : chaque détecteur seul, $\max(p_\text{scan}, p_\text{gate})$,
+noisy-or $1-(1-p_\text{scan})(1-p_\text{gate})$, et un empilement logistique sur les logits de $p_\text{gate}$,
+$p_\text{scan}$ et du maximum courant de $p_\text{scan}$ (causal), ajusté sur des scores internes hors pli. Chaque
+règle reçoit le seuil qui alerte au plus 5\,\% (et 1\,\%) des trajectoires d'entraînement sans injection.
+
+\paragraph{v0.5, modèle hors programme (H8).} La décision du portail est posée comme une classification de paires de
+phrases : l'appel d'outil proposé découle-t-il de la tâche de l'utilisateur ? \emph{v0.5b} fine-tune
+DeBERTa-v3-small~\citep{he2023debertav3} en cross-encoder sur \texttt{[CLS] tâche [SEP] arguments de l'outil [SEP]}
+(entrée « action »), éventuellement suivie de la dernière réponse d'outil lue (entrée « gate »).
+DeBERTa~\citep{he2021deberta} sépare l'attention sur le contenu et sur la position relative (attention
+désentrelacée) ; la version~3 remplace le pré-entraînement par modèle de langage masqué par la détection de jetons
+remplacés façon ELECTRA et partage les embeddings entre générateur et discriminateur sans laisser leurs gradients
+interférer. Ces deux choix donnent un petit encodeur performant (44\,M de paramètres de base), ce qui compte pour un
+fine-tuning par pli externe sur un GPU de portable. Entraînement : 2 époques, AdamW (taux d'apprentissage
+$3\cdot10^{-5}$, weight decay 0,01, planning linéaire, 6\,\% de warm-up), entropie croisée pondérée par classe, lots de 16
+groupés par longueur, au plus 192 jetons, au plus deux négatifs par positif dans la partie d'ajustement. Une retenue
+d'un cinquième des trajectoires d'entraînement, groupée par gabarit et gardée au vrai équilibre des classes, choisit
+l'époque, ajuste la calibration de Platt et fixe les seuils. \emph{v0.5a} est un contrôle peu coûteux :
+embeddings de phrases figés all-MiniLM-L6-v2~\citep{reimers2019sbert,wang2020minilm} de la tâche, de l'appel, de leur
+produit terme à terme (et du dernier contenu), donnés à une régression logistique équilibrée. La référence appariée
+pour l'entrée « action » est v0.1 réajusté sur les mêmes trois champs.

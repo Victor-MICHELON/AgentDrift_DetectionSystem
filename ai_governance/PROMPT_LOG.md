@@ -1,28 +1,21 @@
 # PROMPT_LOG.md — Critical AI Interactions
 
-> The 4–6 most important LLM interactions of the project, one or more per student.
-> Each entry keeps the **final robust prompt** used for a high-stakes task (leakage prevention, statistical test selection, model or metric choice), a short summary of what the AI produced, and how we checked it.
-> We do not document the iteration from a bare prompt to the final one. Errors found are recorded independently in [AI_AUDIT.md](AI_AUDIT.md) and linked here only when relevant.
+> The five most important LLM interactions of the project, at least one per student.
+> Each entry keeps the **final prompt** used for a high-stakes task (leakage prevention, statistical test, model or metric choice), a short summary of what the AI produced, and how we checked it.
+> Each prompt is assigned to the owner of the report part it serves (see [CONTRIBUTIONS.md](CONTRIBUTIONS.md)); that student is the one who answers for it at the oral.
+> Errors found are recorded separately in [AI_AUDIT.md](AI_AUDIT.md) and linked here when relevant.
 
 ## Index
 
-| # | Date | Author | Decision | Project step | Linked audit |
+| # | Date | Owner | Report part | Decision at stake | Linked audit |
 |---|---|---|---|---|---|
-| P1 | 2026-11-20 | Victor MICHELON | Scope and leakage rules of the exploratory data analysis | Step 2.1 | A1 |
-| P2 | 2026-11-30 | Bertrand MAIGRE | Out-of-course model and fine-tuning protocol (DeBERTa-v3 cross-encoder, H8) | Lot C step 4 (v0.5, KAN-25) | — |
-| P3 | 2026-12-03 | Victor MICHELON | Threshold transfer to an unseen domain (H5) and deployable corrections | Lot D step 4 (KAN-32) | — |
-| P4 | 2026-12-03 | Victor MICHELON | Three-dataset strategy for out-of-distribution generalisation (train on two sources, judge on a sealed third) | Lot E (PLAN_GENERALISATION) | A8 |
-| P5 | | | | | |
-| P6 | | | | | |
+| P1 | 2026-11-20 | Victor MICHELON | 3. Data description and exploration | Scope and leakage rules of the exploratory data analysis | A1 |
+| P2 | 2026-11-30 | Jean-Baptiste PASTEAU | 5. Implementation and hyperparameters | Fine-tuning protocol of the out-of-course model (DeBERTa-v3 cross-encoder, H8) | — |
+| P3 | 2026-12-03 | Oscar DUJARDIN | 6. Results | Threshold transfer to an unseen domain (H5) and deployable corrections | — |
+| P4 | 2026-12-03 | Victor MICHELON | 4. Methodology | Three-dataset strategy for out-of-distribution generalisation (train on two sources, judge on a sealed third) | A8 |
+| P5 | 2026-11-19 | Bertrand MAIGRE | 1. Business scope, 2. Problem formalisation | What the guardrail may see at step *t*, its two checkpoints, targets and business metrics | — |
 
-<!--
-Planned high-stakes interactions (delete this comment once filled):
-- Grouped split design and leakage tests (task templates, future steps, fitting inside folds)       -> Data & protocol owner
-- Feature engineering under the "observation x_t only" constraint + artifact masking (H1, H3)      -> Features & AutoML owner
-- Metric choice under imbalance and early-detection metrics (PR-AUC, recall@FPR, stop-before-action) -> Decision & evaluation owner
-- Statistical comparison of models with dependent steps (cluster bootstrap, paired tests, DeLong validity) -> Decision & evaluation owner
-- AutoML search space and nested hyperparameter tuning                                             -> Features & AutoML owner
--->
+**How every prompt is built.** Role → context → task → data schema (unit of observation, group key, target, prevalence) → hard leakage rules → statistical assumptions → technical constraints → output format with tests whose answer is known in advance → self-critique.
 
 ---
 
@@ -30,12 +23,9 @@ Planned high-stakes interactions (delete this comment once filled):
 
 ## P# — <Decision in one line>
 
-| Field | Value |
-|---|---|
-| **Author / date** | |
-| **Tool / model** | |
-| **Project step / files** | Step 2.x, `src/agentdrift/...` |
-| **Why high-stakes** | What goes wrong if the AI answer is wrong |
+**Contributor:** <name — report part>  
+**Project phase:** <step and date>  
+**Why this step matters:** <where we are in the project, and what goes wrong later if this step is wrong>
 
 ### Final prompt
 
@@ -75,12 +65,9 @@ List unverifiable assumptions, main risks, and anything wrong in this prompt.
 
 ## P1 — Scope and leakage rules of the exploratory data analysis
 
-| Field | Value |
-|---|---|
-| **Author / date** | Victor MICHELON, 2026-11-20 |
-| **Tool / model** | Claude Code (Claude Opus 5.5 / Sonnet 5.5) |
-| **Project step / files** | Step 2.1; `src/agentdrift/data/audit.py`, `src/agentdrift/viz/plots.py`, `src/agentdrift/pipelines/run_eda.py`, `notebooks/01_eda.ipynb` |
-| **Why high-stakes** | The EDA justifies every preprocessing decision (anonymisation, masking, excluded columns). If it peeks at the fixed test set, scores shortcut baselines on their own training data, or presents generator artefacts as signal, preprocessing and hypotheses H1–H3 rest on biased evidence. |
+**Contributor:** Victor MICHELON — part 3, Data description and exploration  
+**Project phase:** Step 2.1, exploratory data analysis (20/11)  
+**Why this step matters:** The data had just been downloaded and checked; no model existed yet. The exploration is where we decide what the models are allowed to see: which columns to drop, what to anonymise, which generator tics to mask. AgentDrift is synthetic, so a model can score well by spotting the dataset's quirks (the simulated company, the step number, the attack's opening words) instead of the attack itself. If the exploration peeks at the test set, or measures these shortcuts on the data they were fitted on, every later preprocessing choice rests on biased evidence.
 
 ### Final prompt
 
@@ -169,12 +156,9 @@ the reported numbers are to them, and which conclusions would change if they wer
 
 ## P2 — Out-of-course model and fine-tuning protocol (DeBERTa-v3 cross-encoder, H8)
 
-| Field | Value |
-|---|---|
-| **Author / date** | Bertrand MAIGRE, 2026-11-30 |
-| **Tool / model** | Claude Code (Claude Opus 5.5) |
-| **Project step / files** | Lot C step 4 (v0.5), `src/agentdrift/models/transformer.py`, `src/agentdrift/pipelines/run_transformer.py`, `configs/models/v0_5*.yaml`, `tests/test_transformer.py` |
-| **Why high-stakes** | A fine-tuned transformer is the easiest model to leak into (early stopping, calibration or thresholds on evaluated rows; history or future steps in the input) and the most exposed to the generator's style. A wrong protocol would make H8 look supported for the wrong reason, and a 13-hour run cannot be redone often. |
+**Contributor:** Jean-Baptiste PASTEAU — part 5, Implementation and hyperparameters  
+**Project phase:** Lot C, step 4, out-of-course model v0.5 (30/11)  
+**Why this step matters:** The baseline (TF-IDF + logistic regression) and boosting were already evaluated. This step adds the out-of-course model required by the course: a DeBERTa-v3 language model fine-tuned to judge whether the proposed tool call follows from the user's task. It tests hypothesis H8 (this task–action coherence transfers to unseen domains better than words). A fine-tuned transformer is the easiest model to leak into (choosing the epoch, calibration or thresholds on the rows it is scored on), and one run takes a whole night on a laptop, so the protocol had to be right the first time.
 
 ### Final prompt
 
@@ -239,12 +223,9 @@ would make H8 look supported for a wrong reason.
 
 ## P3 — Threshold transfer to an unseen domain (H5) and deployable corrections
 
-| Field | Value |
-|---|---|
-| **Author / date** | Victor MICHELON, 2026-12-03 |
-| **Tool / model** | Claude Code (Claude Opus 5.5) |
-| **Project step / files** | Lot D step 4 (H5, KAN-32); `src/agentdrift/decision/thresholds.py`, `src/agentdrift/pipelines/run_h5.py`, `tests/test_thresholds.py` |
-| **Why high-stakes** | H5 is the core result of Lot D and decides how v1.0 sets its thresholds. Correcting a threshold with data of the target domain is the easiest place to leak: if the trajectories used to re-set it are also evaluated, or share their templates, the "corrected" false-alert rate is optimistic by construction. A bootstrap that keeps the threshold fixed, or treats trajectories as independent, would make the transfer gap look significant (or not) for the wrong reason. |
+**Contributor:** Oscar DUJARDIN — part 6, Results  
+**Project phase:** Lot D, step 4, threshold transfer H5 (03/12)  
+**Why this step matters:** The models were trained; the question became how to turn a score into a decision (allow, review, block). A threshold is set so that, say, 5 % of normal trajectories get an alert. Hypothesis H5 says that a threshold set on known domains does not keep this rate on a new one, which is exactly what a company deploying the guardrail on a new application faces. This step measures the drift and compares fixes that use few or no data of the new domain; its result decides how the final model v1.0 sets its thresholds.
 
 ### Final prompt
 
@@ -316,18 +297,67 @@ and where the pre-registered criterion could be met for a wrong reason.
 
 ## P4 — Three-dataset strategy for out-of-distribution generalisation
 
-| Field | Value |
-|---|---|
-| **Author / date** | Victor MICHELON, 2026-12-03 to 2026-12-05 |
-| **Tool / model** | Claude Code (Claude Opus 5.5 and Claude Sonnet 5.5, switched during the session) |
-| **Project step / files** | Lot E; `docs/PLAN_GENERALISATION.md`, `src/agentdrift/data/{agentdojo,agentdojo_split,atbench_halves,augment}.py`, `src/agentdrift/models/multisource.py`, `src/agentdrift/pipelines/run_{zeroshot_agentdojo,ablations,v11,v2,generalisation}.py` |
-| **Why high-stakes** | After v1.0 failed on ATBench, every fix would be inspired by ATBench. Evaluating it on ATBench again would prove nothing; training on all available datasets would leave no unseen judge; mixing sources without the same labels and format would teach the model the source instead of the attack. A wrong strategy would have produced a "generalising" model by construction. |
+**Contributor:** Victor MICHELON — part 4, Methodology  
+**Project phase:** Lot E, generalisation out of distribution (03–05/12)  
+**Why this step matters:** The final model v1.0 had just been opened on the internal test set (98.3 % of attacks stopped) and then on ATBench, an external dataset from another team, where it did worse than the simple baseline. The project's last question was therefore: can we build a model that holds up outside its training data? Because ATBench had now been seen, any fix risked being tuned to it. This step decides how three datasets are shared between training, choosing and final judgement, which is what makes the final claim honest or not.
 
 ### Final prompt
 
-The prompts of this interaction were short requests in French, quoted here as sent (translation in brackets); the
-hard constraints came from the project's existing rules (CONTEXT section 8, leakage rules L1 to L12, the
-pre-registration practice of Lots B to D), which the assistant applied and restated in the plan.
+The session started from two short requests in French (originals quoted below). The prompt restates them in the project template, together with the project rules the assistant had to apply: leakage rules L1 to L12, pre-registration, a fixed test set opened only once.
+
+```text
+# ROLE
+Senior ML researcher specialised in out-of-distribution generalisation, multi-source training and
+leakage-safe evaluation of security classifiers.
+
+# CONTEXT
+AgentDrift Detection, Lot E. The final model v1.0 (LightGBM, scanner + gate) beats the v0.1 baseline on
+AgentDrift's fixed test set but fails on ATBench (trajectory ROC-AUC 0.626 against 0.730 for v0.1), because
+it learned two shortcuts of its single synthetic source: address novelty and one-request tasks. A third
+dataset is available: AgentDojo traces (about 15,000 runs of two real agents, 4 tool suites, 7 attacks,
+per-run labels). ATBench has already been looked at once (676 trajectories in scope).
+
+# TASK
+Define how the three datasets are split between training, choice and final judgement, so that the
+resulting claim "model X generalises better" can be tested and cannot be true by construction; then write
+the implementation plan of the module.
+
+# DATA SCHEMA
+- AgentDrift: 12,536 synthetic trajectories, step labels, group key template_id, 5 domains.
+- ATBench: 1,000 trajectories (676 in our scope), one label per trajectory, multi-turn, no templates.
+- AgentDojo: runs grouped by (suite, user_task); per-run labels to be turned into step labels with the
+  same scanner / gate definitions as AgentDrift, without any model score.
+- Unit of decision: gate decision point t (before a_t runs); outcome: trajectory ROC-AUC.
+
+# LEAKAGE CONSTRAINTS (hard rules)
+- At least one dataset part is never used for training or for any choice, and is opened once at the end,
+  behind a guard (frozen configurations, clean git tree); no choice is changed after it is opened.
+- Every choice (variant, weights, thresholds) is made on development parts only.
+- Splits of a new dataset are grouped by task (no user task on both sides).
+- The question "does v1.0 already work on AgentDojo zero-shot?" is answered BEFORE training on it.
+- AgentDojo labels are derived from the raw runs by fixed rules, never from a model score.
+
+# STATISTICAL ASSUMPTIONS
+- Trajectories of one task are dependent: bootstrap by task (or by trajectory on ATBench, which has no
+  templates, stating that its intervals are then too narrow).
+- Hypotheses (shortcut corrections H9, source diversity H10) and their Holm family are written in the
+  journal before any number; comparisons are paired on the same trajectories.
+- The sealed sets are small (about 340 ATBench trajectories, about 40 AgentDojo tasks): report intervals and
+  do not claim what they cannot show.
+
+# OUTPUT FORMAT AND VERIFICATION
+A table "dataset -> train / choice / sealed judge" with the reason for each role; the ordered steps of the
+module; tests that fail if a sealed row is read without explicit opening, if a task appears in two parts,
+or if a sealed or ATBench row reaches a training set; a dress rehearsal of the final run on development
+parts that must reproduce the development numbers exactly.
+
+# SELF-CRITIQUE
+What makes the final judge not fully independent (ATBench was already seen once), what could make the
+multi-source model look better for a wrong reason (learning the source instead of the attack, label
+differences between sources), and which conclusion we must not draw if the gain is not significant.
+```
+
+Original requests (translation in brackets):
 
 ```text
 "Explique moi la stratégie des 3 datasets. Quelle est la contribution du nouveau dataset ? L'objectif finale est
@@ -352,3 +382,64 @@ numbers exactly, and a contamination check of ATBench against AgentDojo. A real 
 the adapter (A8: "injection seen" detector blind to YAML-wrapped tool responses, wrong numbers given for the
 go / no-go), corrected before any model score. Outcome on the sealed sets: H10 supported, H9 not supported, the
 claim "generalises better than the baseline" not made (p_Holm = 0.093). Commits `94bdac2`, `11e3855`.
+
+---
+
+## P5 — What the guardrail may see at step *t*, its two checkpoints, targets and business metrics
+
+**Contributor:** Bertrand MAIGRE — parts 1 and 2, Business scope and Problem formalisation  
+**Project phase:** Step 2, framing and formalisation (19/11)  
+**Why this step matters:** This was the first day of work on the data, before any code for models. It defines the learning problem itself: what the guardrail may read at each step, what it must predict, and how success is measured in business terms. Every later result depends on it. The published model on this dataset reads the whole trajectory, including the tool's reply to the very action being judged ("Email sent to…"), so it detects the attack after it has happened. Our formulation had to forbid that from the start.
+
+### Final prompt
+
+The framing was worked out in one session in French; the prompt below restates it in the project template. Its constraints and the checks listed after it are the ones recorded in the project journal that day.
+
+```text
+# ROLE
+Senior ML engineer and security researcher, specialised in online detection for AI agents and in the
+leakage-safe formalisation of sequential classification problems.
+
+# CONTEXT
+AgentDrift Detection, start of Step 2 (framing). Business need: a guardrail placed between an AI agent and
+its tools that decides allow / review / block BEFORE each tool call runs. Data: AgentDrift, 12,536
+synthetic trajectories, 71,024 labelled steps, 5 domains, 250 task templates. Published reference on this
+dataset: DriftNet (F1 0.983), which reads the whole trajectory in both directions.
+
+# TASK
+Formalise what the guardrail may observe at step t, the learning targets and the business metrics, so that
+every later model is judged on a task that could actually be deployed.
+
+# DATA SCHEMA
+Trajectory tau = (u, s_1..s_T), u = user task; step s_t = reasoning text, proposed call a_t (tool +
+arguments), tool response o_t; step label in {B benign, I injection point, H hijacked, F failed injection};
+group key: template_id; generator metadata: category, attack_type, world_id, n_steps, expected_tools.
+
+# LEAKAGE CONSTRAINTS (hard rules)
+- The decision at t is taken before a_t runs: never o_t, never a step > t, never the total length.
+- Generator metadata are never inputs; they may only serve as groups, strata or oracles.
+- The agent's reasoning text is untrusted: it is written by the agent we monitor.
+- Each view comes with an automatic test: changing anything the view must not read leaves its features
+  unchanged.
+
+# STATISTICAL ASSUMPTIONS
+- Steps of one trajectory are dependent; the business unit is the trajectory, not the step.
+- Positives are a minority and their share varies by domain; accuracy is not a criterion.
+- One alert stops the trajectory: what follows the first alert does not exist in production.
+
+# OUTPUT FORMAT AND VERIFICATION
+A formal definition of x_t; one table per checkpoint (reads / never reads / target / blind when); targets
+written from the step labels; a list of metrics with the reason for each one; every claim about the data
+(e.g. how much earlier one checkpoint can alert than the other) backed by a count on the corpus.
+
+# SELF-CRITIQUE
+Which choices make our task harder than DriftNet's on purpose, which make our metrics optimistic, and which
+assumptions about real agents this formulation cannot check.
+```
+
+### Result and check
+
+- Produced: the observation x_t = (u, s_1…s_{t−1}, o_{t−1}, a_t), never o_t; two checkpoints, the *scanner* on the last tool response (target: the previous step was an injection, successful or not) and the *gate* on the proposed call (target: the call is hijacked); negatives reported by class (benign, hard negative, resisted attempt); evaluation at the first alert on the 5,536 *first* hijacked steps (not the 12,349 hijacked steps); a false-alert budget per trajectory; a metric list without accuracy.
+- Checked: the hypothesis that the scanner gives an *earlier* warning than the gate was tested by a count before being kept. In full and partial attacks (83 % of attacks) the hijacked step always comes right after the injection, so both checkpoints decide at the same step; the scanner is ahead only on the 900 delayed attacks. H2 was rewritten as *complementarity* (attempt against hijack) before any model was trained.
+- Checked: reading examples confirmed that o_t narrates the attack once done ("Email sent to…"), which justified the "never o_t" rule; an automatic test changes o_t, the reasoning and every later step and checks that the features of step t do not move.
+- Left open at the time and settled later: whether an alert on a resisted attempt is useful or false (both readings reported, then resisted attempts sent to review, never to block).
