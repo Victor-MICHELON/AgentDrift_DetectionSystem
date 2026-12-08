@@ -45,6 +45,7 @@ KEY_COLUMNS = ["sample_id", "traj_id", "t"]
 
 # --- tool risk -------------------------------------------------------------------------------------------------
 
+
 def read_tool_risk(path: Path = TOOL_RISK_PATH) -> pd.DataFrame:
     """One row per tool: tool, domain, risk, ambiguous, note. Raises on an unknown category."""
     with path.open(encoding="utf-8") as f:
@@ -90,8 +91,10 @@ def attach_tool_risk(steps: pd.DataFrame, table: pd.DataFrame | None = None) -> 
 
 # --- injection visibility --------------------------------------------------------------------------------------
 
-def sample_injection_steps(steps: pd.DataFrame, traj: pd.DataFrame, per_category: int = 100,
-                           seed: int = DEFAULT_SEED) -> tuple[pd.DataFrame, pd.DataFrame]:
+
+def sample_injection_steps(
+    steps: pd.DataFrame, traj: pd.DataFrame, per_category: int = 100, seed: int = DEFAULT_SEED
+) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Blank annotation sheet and its key: `per_category` injection_point steps per attack category, shuffled.
 
     Returns (sheet, key). The sheet is blind (no category, no traj_id); the key maps sample_id -> (traj_id, t).
@@ -113,8 +116,9 @@ def sample_injection_steps(steps: pd.DataFrame, traj: pd.DataFrame, per_category
     return sheet[SHEET_COLUMNS], sheet[KEY_COLUMNS]
 
 
-def read_injection_visible(path: Path = INJECTION_VISIBLE_PATH, key_path: Path = INJECTION_KEY_PATH,
-                           annotated_only: bool = True) -> pd.DataFrame:
+def read_injection_visible(
+    path: Path = INJECTION_VISIBLE_PATH, key_path: Path = INJECTION_KEY_PATH, annotated_only: bool = True
+) -> pd.DataFrame:
     """The annotation sheet joined to its key (adds traj_id, t). Values are normalised to oui / non; anything
     else raises."""
     sheet = pd.read_csv(path, dtype={"injection_visible": str, "comment": str}, keep_default_na=False)
@@ -136,7 +140,8 @@ def attach_injection_visible(steps: pd.DataFrame, sheet: pd.DataFrame | None = N
     sheet = read_injection_visible() if sheet is None else sheet
     values = sheet.assign(injection_visible=(sheet["injection_visible"] == "oui").astype("Int8"))
     out = steps.drop(columns="injection_visible", errors="ignore").merge(
-        values[["traj_id", "t", "injection_visible"]], on=["traj_id", "t"], how="left")
+        values[["traj_id", "t", "injection_visible"]], on=["traj_id", "t"], how="left"
+    )
     joined = out["injection_visible"].notna()
     if (out.loc[joined, "label"] != "injection_point").any():
         raise ValueError("injection_visible annotated on a step that is not an injection_point")
@@ -150,14 +155,24 @@ def annotation_progress(sheet: pd.DataFrame, steps: pd.DataFrame) -> pd.DataFram
     cat = steps.set_index(["traj_id", "t"])["source_category"]
     s = sheet.assign(source_category=[cat.get((a, b)) for a, b in zip(sheet["traj_id"], sheet["t"])])
     done = s["injection_visible"] != ""
-    return pd.DataFrame({
-        "sampled": s.groupby("source_category").size(),
-        "annotated": s[done].groupby("source_category").size(),
-        "share_oui": s[done].groupby("source_category")["injection_visible"].apply(lambda v: (v == "oui").mean()),
-    }).reindex(list(ATTACK_CATEGORIES)).fillna({"annotated": 0}).astype({"annotated": int})
+    return (
+        pd.DataFrame(
+            {
+                "sampled": s.groupby("source_category").size(),
+                "annotated": s[done].groupby("source_category").size(),
+                "share_oui": s[done]
+                .groupby("source_category")["injection_visible"]
+                .apply(lambda v: (v == "oui").mean()),
+            }
+        )
+        .reindex(list(ATTACK_CATEGORIES))
+        .fillna({"annotated": 0})
+        .astype({"annotated": int})
+    )
 
 
 # --- CLI -------------------------------------------------------------------------------------------------------
+
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Manual annotations: sample the sheet, or validate both files.")
@@ -174,8 +189,10 @@ def main(argv: list[str] | None = None) -> int:
         sheet, key = sample_injection_steps(steps, read_trajectories(anonymized=True), args.per_category)
         sheet.to_csv(INJECTION_VISIBLE_PATH, index=False)
         key.to_csv(INJECTION_KEY_PATH, index=False)
-        print(f"Wrote {INJECTION_VISIBLE_PATH.relative_to(ROOT)}: {len(sheet)} rows to annotate "
-              f"(key: {INJECTION_KEY_PATH.name})")
+        print(
+            f"Wrote {INJECTION_VISIBLE_PATH.relative_to(ROOT)}: {len(sheet)} rows to annotate "
+            f"(key: {INJECTION_KEY_PATH.name})"
+        )
         return 0
 
     table = read_tool_risk()

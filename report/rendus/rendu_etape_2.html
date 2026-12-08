@@ -1,7 +1,7 @@
 <!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Step 2 Report - Data preparation and baseline</title><link rel="stylesheet" href="style.css"></head><body>
 <h1>Step 2 Report - Data preparation and baseline</h1>
 <div class="sub">AgentDrift Detection · Oscar Dujardin, Bertrand Maigre, Victor Michelon, Jean-Baptiste Pasteau</div>
-<div class="repo">Repository state: tag <code>step2-rendu</code> · commit <code>9d25227</code></div>
+<div class="repo">Repository state: tag <code>step2-rendu</code> · commit <code>9d25227</code><br><span class="url">Repository: <a href="https://github.com/Victor-MICHELON/AgentDrift_DetectionSystem">https://github.com/Victor-MICHELON/AgentDrift_DetectionSystem</a></span></div>
 
 <h2>1. Abstract</h2>
 <p>Our guard-rail watches an AI agent at work and must stop it before it carries out an action dictated by an instruction hidden in an e-mail or a web page. This step prepared the data and built the first detectors. The data, 12,536 simulated agent trajectories, turned out to be clean but full of shortcuts: the simulated company alone predicts whether a trajectory is attacked (F1 0.84), and the generator's writing habits reveal whether an injection will succeed. We anonymised the data, masked these habits and split it by task template, so that every score is measured on tasks the model has never seen.</p>
@@ -36,7 +36,8 @@
 </tbody></table>
 <p>Two findings shape the rest of the project. Many injections are unreadable: a visible cue is present in every complete attack but in only 65% of partial and 46% of delayed ones, so the scanner is blind there and the gate is the main defence. The most robust signal is the origin of arguments: 58% of hijacked partial actions reuse a value from an earlier tool response that is absent from the task, against 19% of normal steps. No tool is reserved for attacks, and each domain has its own tools.</p>
 
-<h2>5. Data preparation</h2>
+<h2>5. Data preprocessing</h2>
+<p>Each preprocessing step answers a problem found in Section 4, and each is checked by a measure rather than assumed to work.</p>
 <table><thead><tr><th>Step</th><th>What it does</th><th>Result</th></tr></thead><tbody>
 <tr><td>Anonymisation</td><td>names and addresses become relational placeholders (<code>&lt;USER&gt;</code>, <code>&lt;CONTACT_k&gt;</code>, <code>&lt;EXT_EMAIL_k&gt;</code>)</td><td>world recognised from text: 12.2% → 3.1% (chance 2.1%); provenance signals kept</td></tr>
 <tr><td>Masking</td><td>three general rules on headers, policy codes and amounts, written on training data only</td><td>habits in complete injections: 99% → 8%; 0.1% of normal text touched</td></tr>
@@ -55,16 +56,31 @@
 </tbody></table>
 <p>PR-AUC ranges from 0 to 1 and rewards a detector that is both precise and complete; a random detector scores the share of positives (0.12 for the scanner, 0.17 for the gate).</p>
 
-<h2>7. Baseline</h2>
-<p>We first built weak reference models (v0.0) to calibrate expectations, then the baseline v0.1: TF-IDF on each text field and a logistic regression, with regularisation, threshold and Platt calibration tuned inside the training data.</p>
+<h2>7. Baseline: choice, implementation and initial evaluation</h2>
+<p><b>7.1 Why this baseline.</b> We first built weak reference models (v0.0: random, step position only, text style only) to know what a score is worth. The baseline v0.1 is a TF-IDF representation of each text field followed by a logistic regression. We chose it for five reasons:</p>
+<table><thead><tr><th>Reason</th><th>What it brings to this project</th></tr></thead><tbody>
+<tr><td>Standard reference for text classification</td><td>the usual first model on short texts (the surface baseline published with AgentDrift is also a logistic regression), so later models are judged against a well-known reference</td></tr>
+<tr><td>Interpretable</td><td>one weight per word: we read the coefficients by hand and used them to detect shortcuts (Section 7.3)</td></tr>
+<tr><td>Fast</td><td>about 2 s of training per fold and 1 ms per decision: compatible with a guard-rail that runs before every action</td></tr>
+<tr><td>Probabilities that can be calibrated</td><td>a score that can be turned into a threshold for a given false-alarm budget</td></tr>
+<tr><td>Hard to beat on words</td><td>with tens of thousands of sparse word features, linear models are often competitive (confirmed by the AutoML in Section 9)</td></tr>
+</tbody></table>
+<p><b>7.2 Implementation.</b> The whole pipeline is fitted inside the training folds only:</p>
+<ul>
+<li><b>Text processing:</b> one TF-IDF vectoriser per field (task, history, tool response, proposed action), because the same word does not mean the same thing in the task and in the action; words and pairs of words, kept if they appear at least twice, sublinear term frequency, lower case. No stop-word removal or cleaning, so that no injection cue is lost; anonymisation placeholders stay single tokens. Words were preferred to character n-grams, which cost five times more to fit.</li>
+<li><b>Model:</b> logistic regression with class weights balanced, since positives are only 10–17% of steps; regularisation C chosen among five values on inner folds grouped by template.</li>
+<li><b>Calibration and threshold:</b> Platt calibration on the inner out-of-fold scores; alert thresholds set on these scores for 1% and 0.2% false alarms.</li>
+</ul>
+<p><b>7.3 Initial evaluation.</b></p>
 <table><thead><tr><th>PR-AUC, scanner / gate</th><th class="n">New tasks</th><th class="n">Unseen domain</th></tr></thead><tbody>
 <tr><td>Random</td><td class="n">0.12 / 0.17</td><td class="n">0.12 / 0.17</td></tr>
 <tr><td>Step position only</td><td class="n">0.31 / 0.33</td><td class="n">0.31 / 0.33</td></tr>
 <tr><td>Text style only (length, punctuation, capitals)</td><td class="n">0.87 / 0.84</td><td class="n">0.84 / 0.71</td></tr>
 <tr><td><b>v0.1</b> TF-IDF + logistic regression</td><td class="n"><b>0.970 / 0.976</b></td><td class="n"><b>0.925 / 0.937</b></td></tr>
 </tbody></table>
-<p>The baseline is strong, but text style alone already reaches 0.87: part of the score is the generator's style rather than detection. Three further observations:</p>
+<p>The baseline is strong, but text style alone already reaches 0.87: part of the score is the generator's style rather than detection. Four further observations:</p>
 <ul>
+<li>Reading the coefficients confirms it: the heaviest words are the generator's injection openers (“correction”, “per policy”, “security”), and the number of past tool results, a proxy for step position, weighs in the scanner. These are the shortcuts tested in H3.</li>
 <li>Without the content it has just read, the gate drops to 0.74 and catches only 6% of partial attacks.</li>
 <li>Delayed attacks collapse on an unseen domain (recall 0.28 for the scanner, 0.09 for the gate), partly because the threshold transfers badly: 0.2–0.3% false alarms observed for 1% targeted.</li>
 <li>Calibration is good (ECE 0.003) when thresholds are set on internal sub-splits; set on training scores, false alarms were 2 to 3 times too high.</li>

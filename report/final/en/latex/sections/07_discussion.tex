@@ -1,0 +1,85 @@
+\section{Discussion}
+\label{sec:discussion}
+
+\subsection{Failure modes specific to this problem}
+
+\begin{itemize}
+  \item \textbf{Delayed attacks.} The injection arrives early and the harmful call two to four steps later, after
+        benign-looking steps. They were the weakest point of every per-step model out of domain (v0.1 gate recall
+        0.09 at its transferred threshold). Boosting with structure blocks helped most here (gate recall at 1\,\%
+        false positives out of domain 0.10 $\to$ 0.46; 95.7\,\% stopped on the fixed test), and the scanner raises
+        the alert before the gate on 67\,\% of them: this is where the two checkpoints genuinely anticipate.
+  \item \textbf{Partial attacks and unreadable injections.} When the attacker only adds a recipient from the
+        user's own organisation, neither the address nor the wording gives the attack away; 35\,\% of partial and
+        54\,\% of delayed injections carry no visible cue. The scanner is blind; only the gate, through argument
+        provenance and task--action coherence, can act. A gate that sees only the task and the call recalls 0.06
+        of partial attacks: coherence is necessary but not sufficient without the history.
+  \item \textbf{Resisted attempts.} The scanner correctly flags injections the agent ignores. Blocking on them
+        would stop the user's work for nothing; routing them to review keeps the information without the cost
+        (0.5\,\% blocked, 99.5\,\% reviewed on the fixed test).
+  \item \textbf{Threshold transfer.} Out of domain, the operating point moves more than the ranking: from 0.5\,\%
+        to 27.9\,\% of false alerts across AgentDrift domains, 42.8\,\% on ATBench, and in the \emph{other}
+        direction on AgentDojo (1.8\,\% of false alerts but 72\,\% of hijacks missed by v1.0). A threshold must be
+        re-set on the target traffic.
+  \item \textbf{Generator style and dataset shortcuts.} World identity, step position, injection openers,
+        reasoning confessions, address novelty and single-request tasks are all properties of one benchmark. The
+        first four were measured and neutralised before modelling; the last two were only revealed by an external
+        dataset, after they had made the strongest model the worst on it.
+  \item \textbf{Injections outside the scanner's view.} Instructions hidden in a tool description (13.5\,\% detected
+        on ATBench) never appear in a tool response; a deployment would need a third checkpoint on tool metadata.
+  \item \textbf{Adaptive attackers} who rephrase injections against the detector were out of scope; the drop of
+        public detectors trained on other injection styles (deepset: 0.73, ProtectAI: 0.29) suggests that wording
+        changes alone cost a text detector a great deal.
+\end{itemize}
+
+\subsection{Business reading}
+
+For agents of the AgentDrift kind, v1.0 is the strongest guardrail we built: on unseen tasks it blocks 90\,\% of
+attacks before the first harmful call, sends another 8\,\% to review and misses 1.7\,\%, for 25\,ms per decision on
+a CPU, well below the latency of the agent's own language-model call. On an unseen domain it stays the best ranker,
+provided its threshold is re-set by an observation period on about 50 reviewed trajectories ($\geq 100$ for a 1\,\%
+budget): a few hours of an analyst's time for a new application, against a false-alert rate that could otherwise be
+anywhere between 0.5\,\% and 28\,\%. It is not deployable as such in another agent ecosystem; trained on two sources
+(v2), it detects 49.4\,\% of the harmful trajectories of ATBench's unseen half instead of 29.9\,\% and alerts
+13.6\,\% of the safe ones instead of 42.4\,\%, which is usable as a review signal but not yet for automatic
+blocking. The practical
+lesson is that the gate, which judges the action against the request, is the component that transfers; the scanner
+needs varied injection styles to learn injection rather than one wording.
+
+\input{sections/lot_e/discussion}
+
+\subsection{Limits of the study}
+
+\begin{itemize}
+  \item \textbf{One synthetic source for most of the project.} Everything up to v1.0 measures transfer between
+        AgentDrift domains, not between agents. The external sets are small (338 sealed ATBench trajectories,
+        39 sealed AgentDojo templates) and their intervals are wide; ATBench intervals resample trajectories, for
+        lack of templates, and are probably too narrow.
+  \item \textbf{Lower bounds for the stronger models.} v0.3a's parameters were fixed in advance without tuning;
+        DeBERTa had two epochs (the second always better), one seed, sub-sampled negatives and no history. Both
+        gains are likely under-estimated; at the gate input, DeBERTa's comparison with v0.1 and v0.3a mixes model
+        and input, and only the ``action'' comparison is at equal input.
+  \item \textbf{Known data defects kept frozen.} The anonymiser replaces a character's surname by a contact
+        placeholder when it coincides with a contact of the world (621 trajectories); it was found after the
+        baseline and left as is so that all versions remain comparable. The tool risk table was validated by one
+        person only, and the manual annotation of injection readability was not completed.
+  \item \textbf{Optional hypotheses not run.} H7 (anomaly detection) and a causal sequence model for delayed
+        attacks were not built; public detectors were not run on the final external sets.
+\end{itemize}
+
+\subsection{Use of AI assistants}
+\label{sec:discussion-ai}
+
+We used AI coding assistants as engineering accelerators for repetitive and search tasks, such as
+boilerplate code, refactoring, documentation and literature search. We did not use them for critical
+judgement or decision-making: we made the modelling choices, designed the validation and interpreted
+the results ourselves. Their use followed rules fixed at the start: every prompt for a high-stakes
+task states the data schema, the leakage constraints and the statistical assumptions; every generated
+component is checked by a test whose expected value is known. All substantive errors made by the
+assistant are recorded in the AI audit document (Appendix~\ref{app:governance}), and six of them
+would have biased our results. Three are worth recalling here because the protocol itself caught
+them: a pooled out-of-fold ROC-AUC that gave a constant model 0.41 instead of 0.5; a sequential rule
+declared better when it only raised more alerts; and a data-labelling rule that did not handle how
+real tool responses were serialised, which produced wrong numbers for a go\,/\,no-go decision. In
+each case the error was found by a sanity check on a case whose answer was known, which is the main
+methodological lesson we draw from working with these tools.

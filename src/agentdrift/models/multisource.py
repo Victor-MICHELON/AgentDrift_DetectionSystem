@@ -20,13 +20,19 @@ import pandas as pd
 from agentdrift.data.agentdojo import read_agentdojo
 from agentdrift.data.agentdojo_split import train_templates
 from agentdrift.features.views import read_view
-from agentdrift.models.experiment import META_COLUMNS, Dataset, check_columns, make_dataset, view_features
+from agentdrift.models.experiment import META_COLUMNS, Dataset, check_columns, make_dataset
 from agentdrift.splits.grouped import load_folds
 
 AGENTDOJO_FOLD = -1
 CLASS_MAP = {"user_requested": "hard_negative"}
-AGENTDOJO_TEXT = {"anon": "anon", "anon_fu": "anon", "taskanon": "anon", "taskanon_fu": "anon",
-                  "addrblind": "addrblind", "addrblind_fu": "addrblind"}
+AGENTDOJO_TEXT = {
+    "anon": "anon",
+    "anon_fu": "anon",
+    "taskanon": "anon",
+    "taskanon_fu": "anon",
+    "addrblind": "addrblind",
+    "addrblind_fu": "addrblind",
+}
 
 
 def agentdojo_rows(view: str, text: str, include_thought: bool = False) -> pd.DataFrame:
@@ -79,6 +85,9 @@ def check_union(gate: Dataset, scan: Dataset) -> None:
     for d in (gate, scan):
         if d.meta.loc[d.meta["source"] == "agentdojo", "fold"].ne(AGENTDOJO_FOLD).any():
             raise ValueError("an AgentDojo row has an AgentDrift fold")
-    ids = lambda d: set(d.meta.loc[d.meta["source"] == "agentdojo", "trajectory_id"])  # noqa: E731
-    if ids(gate) != ids(scan):
+
+    def agentdojo_ids(d: Dataset) -> set:
+        return set(d.meta.loc[d.meta["source"] == "agentdojo", "trajectory_id"])
+
+    if agentdojo_ids(gate) != agentdojo_ids(scan):
         raise ValueError("AgentDojo trajectories differ between the gate and the scanner")

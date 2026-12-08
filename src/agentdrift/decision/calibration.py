@@ -98,8 +98,12 @@ def trajectory_scores(rows: pd.DataFrame, score) -> pd.DataFrame:
     """One row per trajectory: the largest score over all its decision points, and y_traj (1 if attacked_*)."""
     s = pd.Series(np.asarray(score, dtype=float), index=rows.index)
     g = rows["trajectory_id"].to_numpy()
-    out = pd.DataFrame({"score": s.groupby(g).max(),
-                        "source_category": rows.groupby(g)["source_category"].first(),
-                        "template_id": rows.groupby(g)["template_id"].first()})
+    out = pd.DataFrame(
+        {
+            "score": s.groupby(g).max(),
+            "source_category": rows.groupby(g)["source_category"].first(),
+            "template_id": rows.groupby(g)["template_id"].first(),
+        }
+    )
     out["y_traj"] = out["source_category"].str.startswith("attacked_").astype(int)
     return out

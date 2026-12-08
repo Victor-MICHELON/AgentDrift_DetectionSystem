@@ -90,8 +90,9 @@ def base_config(name: str) -> ExperimentConfig:
 # ----------------------------------------------------------------------------- base scores
 
 
-def _frame(meta: pd.DataFrame, pos: np.ndarray, y: np.ndarray, s: np.ndarray, label: str, prob: str,
-           cols: list[str]) -> pd.DataFrame:
+def _frame(
+    meta: pd.DataFrame, pos: np.ndarray, y: np.ndarray, s: np.ndarray, label: str, prob: str, cols: list[str]
+) -> pd.DataFrame:
     return meta.iloc[pos][cols].reset_index(drop=True).assign(**{label: y[pos], prob: s})
 
 
@@ -99,13 +100,16 @@ def base_scores(cfg: ExperimentConfig, evaluation: str) -> pd.DataFrame:
     """Scanner and gate scores of one base version, per outer split: inner out-of-fold scores of the training rows
     (part = "train", with their inner fold) and scores of the evaluated rows (part = "eval")."""
     if cfg.threshold_source not in ("estimator", "inner_oof"):
-        raise ValueError(f"{cfg.version}: the ensemble needs one inner out-of-fold score per training row "
-                         f"(threshold_source estimator or inner_oof), got {cfg.threshold_source!r}")
+        raise ValueError(
+            f"{cfg.version}: the ensemble needs one inner out-of-fold score per training row "
+            f"(threshold_source estimator or inner_oof), got {cfg.threshold_source!r}"
+        )
     c = replace(cfg, evaluation=evaluation)
     gate, scan = load_dataset("gate", c), load_dataset("scanner", c)
     set_seed(c.seed)
     parts = []
-    for (split, tr_g, ev_g), (split_s, tr_s, ev_s) in zip(outer(gate.meta, evaluation), outer(scan.meta, evaluation)):
+    splits = zip(outer(gate.meta, evaluation), outer(scan.meta, evaluation))
+    for (split, tr_g, ev_g), (split_s, tr_s, ev_s) in splits:
         if split != split_s:
             raise RuntimeError(f"{split}: scanner and gate outer splits differ")
         parts.append(split_scores(c, gate, scan, split, tr_g, ev_g, tr_s, ev_s))
@@ -113,8 +117,17 @@ def base_scores(cfg: ExperimentConfig, evaluation: str) -> pd.DataFrame:
     return pd.concat(parts, ignore_index=True)
 
 
-def split_scores(c: ExperimentConfig, gate, scan, split: str, tr_g: np.ndarray, ev_g: np.ndarray, tr_s: np.ndarray,
-                 ev_s: np.ndarray, models: dict | None = None) -> pd.DataFrame:
+def split_scores(
+    c: ExperimentConfig,
+    gate,
+    scan,
+    split: str,
+    tr_g: np.ndarray,
+    ev_g: np.ndarray,
+    tr_s: np.ndarray,
+    ev_s: np.ndarray,
+    models: dict | None = None,
+) -> pd.DataFrame:
     """Score table of ONE split (both parts): both base models fitted on the training positions only. Shared by
     `base_scores` and the final model v1.0 (pipelines/run_v1.py), so that v1.0 runs exactly this code. A `models`
     dict receives the two fitted estimators ("gate", "scanner"), e.g. to score an external dataset (D.6)."""
@@ -139,9 +152,7 @@ def split_scores(c: ExperimentConfig, gate, scan, split: str, tr_g: np.ndarray, 
     sc_g = score(est_g, gate.X.iloc[ev_g]) if len(ev_g) else np.empty(0)
     sc_s = score(est_s, scan.X.iloc[ev_s]) if len(ev_s) else np.empty(0)
     batch_s = time.perf_counter() - t0
-    for part, pg, sg, ps, ss in (
-            ("train", tr_g, ref_g, tr_s, ref_s),
-            ("eval", ev_g, sc_g, ev_s, sc_s)):
+    for part, pg, sg, ps, ss in (("train", tr_g, ref_g, tr_s, ref_s), ("eval", ev_g, sc_g, ev_s, sc_s)):
         fg = _frame(gate.meta, pg, gate.y, sg, "y_gate", "p_gate", gcols)
         fs = _frame(scan.meta, ps, scan.y, ss, "y_scan", "p_scan", KEYS)
         f = fg.merge(fs, on=KEYS, how="left", validate="one_to_one")
@@ -163,11 +174,16 @@ def _latency(est_g, gate, ev_g, est_s, scan, ev_s, batch_s: float, n_single: int
     k = min(n_single, len(pg), len(ps))
     t0 = time.perf_counter()
     for i in range(k):
-        score(est_g, gate.X.iloc[pg[i:i + 1]])
-        score(est_s, scan.X.iloc[ps[i:i + 1]])
+        score(est_g, gate.X.iloc[pg[i : i + 1]])
+        score(est_s, scan.X.iloc[ps[i : i + 1]])
     single = (time.perf_counter() - t0) / max(k, 1)
-    return {"decisions": int(len(pg)), "batch_ms_per_decision": 1000 * batch_s / max(len(pg), 1),
-            "single_ms_per_decision": 1000 * single, "single_sample": int(k), "device": "cpu"}
+    return {
+        "decisions": int(len(pg)),
+        "batch_ms_per_decision": 1000 * batch_s / max(len(pg), 1),
+        "single_ms_per_decision": 1000 * single,
+        "single_sample": int(k),
+        "device": "cpu",
+    }
 
 
 # ----------------------------------------------------------------------------- rules
@@ -214,11 +230,15 @@ def fit_stacker(train: pd.DataFrame, C: float = 1.0, seed: int = 42) -> tuple[Lo
     folds = train["inner_fold"].to_numpy()
     if pd.isna(folds).any():
         raise ValueError("every training row needs its inner fold")
+
+    def stacker() -> LogisticRegression:
+        return LogisticRegression(C=C, max_iter=1000, random_state=seed)
+
     oof = np.full(len(train), np.nan)
     for k in np.unique(folds):
         va = folds == k
-        oof[va] = LogisticRegression(C=C, max_iter=1000, random_state=seed).fit(F[~va], y[~va]).predict_proba(F[va])[:, 1]
-    return LogisticRegression(C=C, max_iter=1000, random_state=seed).fit(F, y), oof
+        oof[va] = stacker().fit(F[~va], y[~va]).predict_proba(F[va])[:, 1]
+    return stacker().fit(F, y), oof
 
 
 def apply_rules(train: pd.DataFrame, ev: pd.DataFrame, cfg: EnsembleConfig) -> tuple[pd.DataFrame, dict]:
@@ -230,8 +250,9 @@ def apply_rules(train: pd.DataFrame, ev: pd.DataFrame, cfg: EnsembleConfig) -> t
     for rule in cfg.rules:
         if rule == "stack":
             stacker, s_tr = fit_stacker(train, cfg.stacker.get("C", 1.0), cfg.seed)
-            info["stacker"] = dict(zip(("intercept", *STACK_FEATURES),
-                                       [float(stacker.intercept_[0]), *map(float, stacker.coef_[0])]))
+            info["stacker"] = dict(
+                zip(("intercept", *STACK_FEATURES), [float(stacker.intercept_[0]), *map(float, stacker.coef_[0])])
+            )
         else:
             s_tr = rule_score(train, rule)
         out[f"score_{rule}"] = rule_score(ev, rule, stacker)
@@ -255,6 +276,7 @@ def evaluate(scores: pd.DataFrame, cfg: EnsembleConfig) -> tuple[pd.DataFrame, d
         traj = early.trajectory_table(ev)
         for rule in cfg.rules:
             for b in cfg.budgets:
-                o = early.outcomes(traj, early.first_alert(ev, ev[f"score_{rule}"], info["thresholds"][rule][f"{b:g}"]))
+                threshold = info["thresholds"][rule][f"{b:g}"]
+                o = early.outcomes(traj, early.first_alert(ev, ev[f"score_{rule}"], threshold))
                 outs.append(o.assign(rule=rule, budget=b, split=split))
     return pd.concat(rows, ignore_index=True), infos, pd.concat(outs)

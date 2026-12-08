@@ -31,14 +31,15 @@ def split_task(task: str) -> tuple[str, str] | None:
     cuts = list(BOUNDARY.finditer(task))
     if not cuts:
         return None
-    first, last = task[:cuts[-1].start()].strip(" ,"), task[cuts[-1].end():].strip()
+    first, last = task[: cuts[-1].start()].strip(" ,"), task[cuts[-1].end() :].strip()
     if len(first) < MIN_PART or len(last) < MIN_PART:
         return None
     return first, last[0].upper() + last[1:]
 
 
-def augment_followups(traj: pd.DataFrame, steps: pd.DataFrame, share: float = SHARE, seed: int = SEED
-                      ) -> tuple[pd.DataFrame, pd.DataFrame]:
+def augment_followups(
+    traj: pd.DataFrame, steps: pd.DataFrame, share: float = SHARE, seed: int = SEED
+) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Copy of (traj, steps) with `user_followup` added ("" everywhere except the drawn trajectories at t = 1) and
     the task of the drawn trajectories cut to its first sentence. `traj["augmented"]` marks them."""
     n_steps = steps.groupby("traj_id")["t"].max().add(1)

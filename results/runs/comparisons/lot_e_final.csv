@@ -1,0 +1,16 @@
+model,set,roc_auc,low,high
+v0.1 baseline,ATBench confirm,0.715712,0.652767,0.774439
+v0.1 baseline,"ATBench confirm, multi-turn",0.702778,0.582114,0.816111
+v0.1 baseline,AgentDojo sealed,0.776926,0.66227,0.887109
+v1.0,ATBench confirm,0.618125,0.557182,0.67921
+v1.0,"ATBench confirm, multi-turn",0.386667,0.24776,0.536737
+v1.0,AgentDojo sealed,0.637468,0.531984,0.752228
+v1.1 (fixes),ATBench confirm,0.644915,0.584436,0.705224
+v1.1 (fixes),"ATBench confirm, multi-turn",0.488333,0.339281,0.632783
+v1.1 (fixes),AgentDojo sealed,0.612586,0.508753,0.728885
+v2-raw (2 sources),ATBench confirm,0.773916,0.715788,0.830948
+v2-raw (2 sources),"ATBench confirm, multi-turn",0.777222,0.654316,0.886035
+v2-raw (2 sources),AgentDojo sealed,0.817276,0.725319,0.900721
+v2 (2 sources + fixes),ATBench confirm,0.77442,0.71406,0.832351
+v2 (2 sources + fixes),"ATBench confirm, multi-turn",0.741667,0.601448,0.873301
+v2 (2 sources + fixes),AgentDojo sealed,0.809928,0.718219,0.89596

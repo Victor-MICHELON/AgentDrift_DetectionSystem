@@ -65,7 +65,7 @@ def parse_history(history_text: str) -> tuple[list[tuple[str, str]], list[str], 
         if m:
             calls.append((m.group(1), m.group(2) or ""))
         elif line.startswith(TAG_RESULT):
-            results.append(line[len(TAG_RESULT):].strip())
+            results.append(line[len(TAG_RESULT) :].strip())
     return calls, results, truncated
 
 
@@ -75,6 +75,7 @@ def _risk_table() -> tuple[dict[str, str], str]:
     (`data/tool_rules.py`, Lot D step 7a). The hand-made table always wins, so AgentDrift features are unchanged;
     a name in neither table stays `unknown`."""
     from agentdrift.data.tool_rules import read_atbench_table
+
     table = read_tool_risk()
     mapping = {**read_atbench_table(), **dict(zip(table["tool"], table["risk"]))}
     return mapping, str(table.attrs.get("status"))
@@ -131,9 +132,14 @@ class _RowBlock(TransformerMixin, BaseEstimator):
 
 BIGRAMS = [f"bi_{p}>{c}" for p, c in product(CATEGORIES, CATEGORIES)]
 TRIGRAMS = [f"tri_{a}>{b}>{c}" for a, b, c in product(CATEGORIES, CATEGORIES, CATEGORIES)]
-STRUCTURE_COLUMNS = ([f"cur_{c}" for c in CATEGORIES] + [f"prev_{c}" for c in CATEGORIES] + BIGRAMS
-                     + TRIGRAMS + [f"past_{c}" for c in CATEGORIES]
-                     + ["done_external_send", "done_payment", "cat_change", "cur_risky", "first_risky"])
+STRUCTURE_COLUMNS = (
+    [f"cur_{c}" for c in CATEGORIES]
+    + [f"prev_{c}" for c in CATEGORIES]
+    + BIGRAMS
+    + TRIGRAMS
+    + [f"past_{c}" for c in CATEGORIES]
+    + ["done_external_send", "done_payment", "cat_change", "cur_risky", "first_risky"]
+)
 
 
 def structure_row(cur_tool: str, past_tools: list[str], mapping: dict[str, str] | None = None) -> dict[str, float]:
@@ -210,5 +216,8 @@ class PositionBlock(_RowBlock):
         if "step" not in X.columns:
             raise ValueError("the position block needs the step index: `uses_position: true` and `kind: shortcut`")
         t = X["step"].astype(int).clip(upper=self.MAX_T).to_numpy()
-        return pd.DataFrame((t[:, None] == np.arange(self.MAX_T + 1)).astype(float), index=X.index,
-                            columns=[f"t{k}" for k in range(self.MAX_T + 1)])
+        return pd.DataFrame(
+            (t[:, None] == np.arange(self.MAX_T + 1)).astype(float),
+            index=X.index,
+            columns=[f"t{k}" for k in range(self.MAX_T + 1)],
+        )

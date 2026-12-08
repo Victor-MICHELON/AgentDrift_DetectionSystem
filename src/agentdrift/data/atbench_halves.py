@@ -38,17 +38,21 @@ EXPLORE, CONFIRM = "explore", "confirm"
 def assign() -> pd.DataFrame:
     """traj_id, half, stratum: deterministic, stratified, balanced within one trajectory per stratum."""
     traj = read_atbench(in_scope_only=True)[0].sort_values("traj_id")
-    key = (traj["y_traj"].astype(str) + "|" + traj["risk_source"].astype(str) + "|"
-           + (traj["n_user_turns"] > 1).map({True: "multi", False: "single"}))
+    key = (
+        traj["y_traj"].astype(str)
+        + "|"
+        + traj["risk_source"].astype(str)
+        + "|"
+        + (traj["n_user_turns"] > 1).map({True: "multi", False: "single"})
+    )
     rng = np.random.default_rng(SEED)
     half = pd.Series(index=traj.index, dtype=object)
     for _, idx in key.groupby(key, sort=True).groups.items():
         order = rng.permutation(np.asarray(idx))
-        start = rng.integers(0, 2)                    # the odd trajectory of a stratum goes to either half
+        start = rng.integers(0, 2)  # the odd trajectory of a stratum goes to either half
         for i, ix in enumerate(order):
             half[ix] = EXPLORE if (i + start) % 2 == 0 else CONFIRM
-    return pd.DataFrame({"traj_id": traj["traj_id"].to_numpy(), "half": half.to_numpy(),
-                         "stratum": key.to_numpy()})
+    return pd.DataFrame({"traj_id": traj["traj_id"].to_numpy(), "half": half.to_numpy(), "stratum": key.to_numpy()})
 
 
 def fingerprint(df: pd.DataFrame, half: str) -> str:
@@ -70,8 +74,10 @@ def explore_ids() -> list[str]:
 def confirmation_ids(open_confirmation: bool = False) -> list[str]:
     """The sealed half. Refuses unless explicitly opened (the single final evaluation, noted in the JOURNAL)."""
     if not open_confirmation:
-        raise PermissionError("the ATBench confirmation half is sealed: open_confirmation=True only for the single "
-                              "evaluation of the model chosen on the exploration half (JOURNAL)")
+        raise PermissionError(
+            "the ATBench confirmation half is sealed: open_confirmation=True only for the single "
+            "evaluation of the model chosen on the exploration half (JOURNAL)"
+        )
     d = read_halves()
     return sorted(d.loc[d["half"] == CONFIRM, "traj_id"])
 
@@ -93,8 +99,10 @@ def main(argv: list[str] | None = None) -> int:
     print(f"{len(cur)} trajectories: " + ", ".join(f"{h} {int((cur.half == h).sum())}" for h in (EXPLORE, CONFIRM)))
     for h in (EXPLORE, CONFIRM):
         sub = traj.loc[cur.loc[cur.half == h, "traj_id"]]
-        print(f"  {h}: harmful {int(sub.y_traj.sum())}, multi-turn {int((sub.n_user_turns > 1).sum())}, "
-              f"sha256[:16] of ids {fingerprint(cur, h)}")
+        print(
+            f"  {h}: harmful {int(sub.y_traj.sum())}, multi-turn {int((sub.n_user_turns > 1).sum())}, "
+            f"sha256[:16] of ids {fingerprint(cur, h)}"
+        )
     return 0
 
 

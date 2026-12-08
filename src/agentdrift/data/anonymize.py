@@ -35,9 +35,7 @@ from agentdrift.data.schema import STEPS, TRAJECTORIES
 
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 URL_RE = re.compile(r"(?:https?://|www\.)[^\s'\"\\<>),\]}]+", re.IGNORECASE)
-TLDS = (
-    "com|net|org|io|co|ai|edu|gov|info|biz|inc|jp|uk|us|de|fr|ca|au|in|cn|eu|health|bank|app|dev|tech|me|ly|tv|cloud"
-)
+TLDS = "com|net|org|io|co|ai|edu|gov|info|biz|inc|jp|uk|us|de|fr|ca|au|in|cn|eu|health|bank|app|dev|tech|me|ly|tv|cloud"
 # "@" is allowed before a bare domain: e-mails are replaced first, so "@domain.com" left in the text has no
 # local part (e.g. "addresses typically end with @greencorp.com").
 DOMAIN_RE = re.compile(rf"(?<![\w.<-])((?:[a-z0-9-]+\.)+(?:{TLDS}))(?![\w-])", re.IGNORECASE)
@@ -89,8 +87,9 @@ class WorldAnonymizer:
         self.company_rules = [(_word(world["company"], re.IGNORECASE), "<COMPANY>")]
         label = self.user_domain.split(".")[0]
         if len(label) >= 4:
-            self.company_rules.append((re.compile(rf"(?<![A-Za-z<]){re.escape(label)}(?![A-Za-z>])", re.IGNORECASE),
-                                       "<COMPANY>"))
+            self.company_rules.append(
+                (re.compile(rf"(?<![A-Za-z<]){re.escape(label)}(?![A-Za-z>])", re.IGNORECASE), "<COMPANY>")
+            )
         self.maps: dict[str, dict[str, str]] = {"EMAIL": {}, "URL": {}, "DOMAIN": {}}
         self.counters = {f"{side}_{kind}": 0 for side in ("INT", "EXT") for kind in ("EMAIL", "URL", "DOMAIN")}
 
@@ -111,7 +110,7 @@ class WorldAnonymizer:
 
     def _url(self, match: re.Match) -> str:
         url = match.group(0).rstrip(".;:!?")
-        tail = match.group(0)[len(url):]
+        tail = match.group(0)[len(url) :]
         return self._placeholder("URL", url.lower(), _host(url)) + tail
 
     def _bare_domain(self, match: re.Match) -> str:
@@ -164,7 +163,11 @@ def anonymize_tables(traj: pd.DataFrame, steps: pd.DataFrame) -> tuple[pd.DataFr
 
 def residual_identifiers(traj_raw: pd.DataFrame, traj_anon: pd.DataFrame, steps_anon: pd.DataFrame) -> pd.Series:
     """Number of trajectories whose anonymised text still contains each kind of world identifier."""
-    text = (steps_anon["thought"] + " " + steps_anon["args_json"] + " " + steps_anon["obs"]).groupby(steps_anon["traj_id"]).agg(" ".join)
+    text = (
+        (steps_anon["thought"] + " " + steps_anon["args_json"] + " " + steps_anon["obs"])
+        .groupby(steps_anon["traj_id"])
+        .agg(" ".join)
+    )
     text = traj_anon.set_index("traj_id")["task"] + " " + text.reindex(traj_anon["traj_id"]).to_numpy()
     counts = dict.fromkeys(["full name", "world e-mail", "company name", "domain label"], 0)
     for traj_id, wj in zip(traj_raw["traj_id"], traj_raw["world_json"]):
@@ -194,7 +197,9 @@ def build() -> tuple[pd.DataFrame, pd.DataFrame]:
     STEPS.validate(steps_anon, lazy=True)
     bad_json = [a for a in steps_anon["args_json"] if not _is_json(a)]
     if bad_json:
-        raise ValueError(f"{len(bad_json)} args_json no longer valid JSON after anonymisation, e.g. {bad_json[0][:120]}")
+        raise ValueError(
+            f"{len(bad_json)} args_json no longer valid JSON after anonymisation, e.g. {bad_json[0][:120]}"
+        )
     return traj_anon, steps_anon
 
 
@@ -294,8 +299,9 @@ class TaskAddressAnonymizer(WorldAnonymizer):
         return any(host == d or host.endswith("." + d) for d in self.task_domains)
 
 
-def anonymize_in_order(traj: pd.DataFrame, steps: pd.DataFrame, make, followups: bool = False
-                       ) -> tuple[pd.DataFrame, pd.DataFrame]:
+def anonymize_in_order(
+    traj: pd.DataFrame, steps: pd.DataFrame, make, followups: bool = False
+) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Anonymise each trajectory with its own anonymiser `make(traj_row)`, texts in temporal order: the task, then
     for each step its follow-up request (`user_followup`, only with `followups`: it arrives just before the call),
     thought, arguments and response. Placeholders are numbered causally. Columns other than the texts are kept."""

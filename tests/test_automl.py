@@ -5,7 +5,6 @@ import json
 
 import numpy as np
 import optuna
-import pandas as pd
 import pytest
 from sklearn.metrics import average_precision_score
 
@@ -78,7 +77,7 @@ def test_search_is_reproducible_and_reports_its_choices():
     assert s["family"] in kw["families"] and s["blocks"] in A.BLOCK_SETS["gate"]
     assert s["trials"]["complete"] + s["trials"]["pruned"] == 8 and not s["timeout_hit"]
     assert set(s["best_by_family"]) <= set(kw["families"])
-    json.dumps(E._clean(s), allow_nan=False)
+    json.dumps(E.json_safe(s), allow_nan=False)
 
 
 def test_the_private_cache_is_removed_after_fit():

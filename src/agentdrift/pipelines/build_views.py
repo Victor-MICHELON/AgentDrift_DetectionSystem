@@ -36,7 +36,6 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-import subprocess
 import sys
 import time
 from dataclasses import asdict
@@ -49,9 +48,17 @@ from agentdrift.data.anonymize import residual_identifiers
 from agentdrift.data.load import read_steps, read_trajectories
 from agentdrift.features.masking import mask_tables
 from agentdrift.features.views import (
-    DEFAULT_TEXT, NON_FEATURE_COLUMNS, VIEWS, ViewConfig, build_view, feature_columns, view_path, write_view,
+    DEFAULT_TEXT,
+    NON_FEATURE_COLUMNS,
+    VIEWS,
+    ViewConfig,
+    build_view,
+    feature_columns,
+    view_path,
+    write_view,
 )
 from agentdrift.utils.seed import set_seed
+from agentdrift.utils.run import git_hash, setup_logging
 
 OUT = RUNS / "views"
 EDA_METRICS = RUNS / "eda" / "metrics.json"
@@ -60,14 +67,10 @@ SPLITS = ["train", "val", "test"]
 # Identifiers that must be absent from anon / masked text. "domain label" is reported only: the anonymisation
 # keeps 3 known substring false positives ("unitedhealthcare", a password, a class name; JOURNAL 20/11).
 STRICT_IDENTIFIERS = ("full name", "world e-mail", "company name")
-ATBENCH_STATUS = ("anon (main, `data.anonymize.TaskAnonymizer`: addresses of the task known, same domain internal, "
-                  "others external; names not replaced) + raw (sensitivity); decision 5, JOURNAL 03/12")
-
-
-def _git_hash() -> str:
-    out = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"], capture_output=True, text=True)
-    dirty = subprocess.run(["git", "-C", str(ROOT), "status", "--porcelain"], capture_output=True, text=True).stdout
-    return out.stdout.strip() + ("-dirty" if dirty.strip() else "")
+ATBENCH_STATUS = (
+    "anon (main, `data.anonymize.TaskAnonymizer`: addresses of the task known, same domain internal, "
+    "others external; names not replaced) + raw (sensitivity); decision 5, JOURNAL 03/12"
+)
 
 
 def view_name(view: str, include_thought: bool, text: str) -> str:
@@ -97,9 +100,13 @@ def history_lengths(df: pd.DataFrame) -> dict:
     chars = df["history_text"].str.len()
     q = chars.quantile([0.5, 0.9, 0.99]).round(0)
     return {
-        "chars_mean": round(float(chars.mean()), 1), "chars_p50": float(q[0.5]), "chars_p90": float(q[0.9]),
-        "chars_p99": float(q[0.99]), "chars_max": int(chars.max()),
-        "steps_mean": round(float(df["history_n_steps"].mean()), 2), "steps_max": int(df["history_n_steps"].max()),
+        "chars_mean": round(float(chars.mean()), 1),
+        "chars_p50": float(q[0.5]),
+        "chars_p90": float(q[0.9]),
+        "chars_p99": float(q[0.99]),
+        "chars_max": int(chars.max()),
+        "steps_mean": round(float(df["history_n_steps"].mean()), 2),
+        "steps_max": int(df["history_n_steps"].max()),
         "n_truncated": int(df["history_truncated"].sum()),
     }
 
@@ -117,15 +124,20 @@ def compare_with_eda(view: str, by_split: pd.DataFrame, n_traj: pd.Series) -> pd
         steps = int(e.loc[split, "steps"])
         expected_rows = steps - int(n_traj[split]) if view == "scanner" else steps
         expected_pos = int(round(e.loc[split, target] * steps))
-        rows.append({
-            "split": split, "eda_steps": steps, f"eda_{target}": expected_pos,
-            f"eda_{target}_prevalence": round(float(e.loc[split, target]), 4),
-            "expected_rows": expected_rows, "view_rows": int(by_split.loc[split, "rows"]),
-            "view_positives": int(by_split.loc[split, "positives"]),
-            "view_prevalence": round(float(by_split.loc[split, "prevalence"]), 4),
-            "gap_rows": int(by_split.loc[split, "rows"]) - expected_rows,
-            "gap_positives": int(by_split.loc[split, "positives"]) - expected_pos,
-        })
+        rows.append(
+            {
+                "split": split,
+                "eda_steps": steps,
+                f"eda_{target}": expected_pos,
+                f"eda_{target}_prevalence": round(float(e.loc[split, target]), 4),
+                "expected_rows": expected_rows,
+                "view_rows": int(by_split.loc[split, "rows"]),
+                "view_positives": int(by_split.loc[split, "positives"]),
+                "view_prevalence": round(float(by_split.loc[split, "prevalence"]), 4),
+                "gap_rows": int(by_split.loc[split, "rows"]) - expected_rows,
+                "gap_positives": int(by_split.loc[split, "positives"]) - expected_pos,
+            }
+        )
     return pd.DataFrame(rows).set_index("split")
 
 
@@ -136,7 +148,9 @@ def invariant_columns(df: pd.DataFrame) -> list[str]:
 
 def same_rows(df: pd.DataFrame, ref: pd.DataFrame) -> bool:
     cols = invariant_columns(ref)
-    return list(df.columns) == list(ref.columns) and df[cols].reset_index(drop=True).equals(ref[cols].reset_index(drop=True))
+    return list(df.columns) == list(ref.columns) and df[cols].reset_index(drop=True).equals(
+        ref[cols].reset_index(drop=True)
+    )
 
 
 def residual_in_view(df: pd.DataFrame, view: str, include_thought: bool, traj_raw: pd.DataFrame) -> dict[str, int]:
@@ -153,7 +167,7 @@ def residual_in_view(df: pd.DataFrame, view: str, include_thought: bool, traj_ra
 
 
 def _clip(text: str, width: int = 600) -> str:
-    return text if len(text) <= width else text[: width // 2] + " […] " + text[-width // 2:]
+    return text if len(text) <= width else text[: width // 2] + " […] " + text[-width // 2 :]
 
 
 def examples(view: str, df: pd.DataFrame, traj: pd.DataFrame) -> str:
@@ -195,8 +209,12 @@ def build_agentdrift(variants: list[str], include_test: bool, cfg: ViewConfig, r
                 cmp = compare_with_eda(view, by_split, n_traj)
                 ref = df if text == "anon" else ref
                 entry = {
-                    "text": text, "include_thought": include_thought, "seconds": seconds, "rows": len(df),
-                    "history": history_lengths(df), "edge_cases": df.attrs["edge_cases"],
+                    "text": text,
+                    "include_thought": include_thought,
+                    "seconds": seconds,
+                    "rows": len(df),
+                    "history": history_lengths(df),
+                    "edge_cases": df.attrs["edge_cases"],
                     "prevalence_split": json.loads(by_split.to_json(orient="index")),
                     "eda_comparison": json.loads(cmp.to_json(orient="index")),
                     "same_rows_as_anon": bool(same_rows(df, ref)),
@@ -205,11 +223,20 @@ def build_agentdrift(variants: list[str], include_test: bool, cfg: ViewConfig, r
                 if text == "anon" and not include_thought:
                     by_domain = prevalence(df, "domain")
                     entry["prevalence_domain"] = json.loads(by_domain.to_json(orient="index"))
-                    report += [f"\n=== {view}: {len(df):,} rows ({seconds}s)", "Prevalence by split:",
-                               by_split.round(4).to_string(), "Prevalence by domain:", by_domain.round(4).to_string(),
-                               "Comparison with the EDA step table:", cmp.to_string(), examples(view, df, traj)]
-                report.append(f"{name}: {len(df):,} rows, {seconds}s, same rows as anon {entry['same_rows_as_anon']}, "
-                              f"residual {entry['residual']}")
+                    report += [
+                        f"\n=== {view}: {len(df):,} rows ({seconds}s)",
+                        "Prevalence by split:",
+                        by_split.round(4).to_string(),
+                        "Prevalence by domain:",
+                        by_domain.round(4).to_string(),
+                        "Comparison with the EDA step table:",
+                        cmp.to_string(),
+                        examples(view, df, traj),
+                    ]
+                report.append(
+                    f"{name}: {len(df):,} rows, {seconds}s, same rows as anon {entry['same_rows_as_anon']}, "
+                    f"residual {entry['residual']}"
+                )
                 entries[name] = entry
     return entries
 
@@ -228,8 +255,12 @@ def build_atbench(cfg: ViewConfig, report: list[str]) -> dict:
                 df = build_view(s, t, view, include_thought, cfg)
                 write_view(df, view, include_thought, text=text, dataset="atbench")
                 name = view_name(view, include_thought, text)
-                out["views"][name] = {"rows": len(df), "trajectories": int(df["trajectory_id"].nunique()),
-                                      "history": history_lengths(df), "edge_cases": df.attrs["edge_cases"]}
+                out["views"][name] = {
+                    "rows": len(df),
+                    "trajectories": int(df["trajectory_id"].nunique()),
+                    "history": history_lengths(df),
+                    "edge_cases": df.attrs["edge_cases"],
+                }
                 report.append(f"atbench_{name}: {len(df):,} rows, {df['trajectory_id'].nunique()} trajectories")
     return out
 
@@ -260,9 +291,12 @@ def build_agentdojo(cfg: ViewConfig, report: list[str], include_sealed: bool = F
                     df = build_view(ss, tt, view, include_thought, cfg)
                     write_view(df, view, include_thought, test=sealed, text=text, dataset="agentdojo")
                     name = view_name(view, include_thought, text) + ("_sealed" if sealed else "")
-                    out["views"][name] = {"rows": len(df), "trajectories": int(df["trajectory_id"].nunique()),
-                                          "templates": int(df["template_id"].nunique()),
-                                          "edge_cases": df.attrs["edge_cases"]}
+                    out["views"][name] = {
+                        "rows": len(df),
+                        "trajectories": int(df["trajectory_id"].nunique()),
+                        "templates": int(df["template_id"].nunique()),
+                        "edge_cases": df.attrs["edge_cases"],
+                    }
                     report.append(f"agentdojo_{name}: {len(df):,} rows, {df['trajectory_id'].nunique()} trajectories")
     return out
 
@@ -274,7 +308,11 @@ def build_lot_e(cfg: ViewConfig, report: list[str], parts: tuple[str, ...] = ("f
     from dataclasses import replace as dc_replace
 
     from agentdrift.data.anonymize import (
-        anonymize_in_order, blind_tables, task_address_anonymizer, task_anonymizer, world_anonymizer,
+        anonymize_in_order,
+        blind_tables,
+        task_address_anonymizer,
+        task_anonymizer,
+        world_anonymizer,
     )
     from agentdrift.data.augment import augment_followups
     from agentdrift.data.external import read_atbench
@@ -282,10 +320,13 @@ def build_lot_e(cfg: ViewConfig, report: list[str], parts: tuple[str, ...] = ("f
     raw = read_trajectories(), read_steps()
     aug = augment_followups(*raw)
     fu_cfg = dc_replace(cfg, followups=True)
-    plans = {"anon_fu": (aug, world_anonymizer, True), "taskanon": (raw, task_address_anonymizer, False),
-             "taskanon_fu": (aug, task_address_anonymizer, True)}
+    plans = {
+        "anon_fu": (aug, world_anonymizer, True),
+        "taskanon": (raw, task_address_anonymizer, False),
+        "taskanon_fu": (aug, task_address_anonymizer, True),
+    }
     out = {"augmentation": aug[0].attrs["augmentation"], "views": {}}
-    for text, ((t, st), make, fu) in (plans.items() if "first" in parts else ()):
+    for text, ((t, st), make, fu) in plans.items() if "first" in parts else ():
         ta, sa = anonymize_in_order(t, st, make, followups=fu)
         for view in VIEWS:
             df = build_view(sa, ta, view, False, fu_cfg if fu else cfg)
@@ -306,7 +347,9 @@ def build_lot_e(cfg: ViewConfig, report: list[str], parts: tuple[str, ...] = ("f
             report.append(f"{view}_{text}: {len(df):,} rows; edge cases {df.attrs['edge_cases']}")
     t, st = read_atbench()
     for text, fu, blind in ((("anon_fu", True, False),) if "first" in parts else ()) + (
-            ("addrblind", False, True), ("addrblind_fu", True, True)):
+        ("addrblind", False, True),
+        ("addrblind_fu", True, True),
+    ):
         ta, sa = anonymize_in_order(t, st, task_anonymizer, followups=fu)
         if blind:
             ta, sa = blind_tables(ta, sa)
@@ -317,6 +360,7 @@ def build_lot_e(cfg: ViewConfig, report: list[str], parts: tuple[str, ...] = ("f
             report.append(f"atbench_{view}_{text}: {len(df):,} rows")
     from agentdrift.data.agentdojo import read_agentdojo
     from agentdrift.data.agentdojo_split import train_templates
+
     dt, ds = read_agentdojo()
     dt = dt[dt["template_id"].isin(train_templates())].reset_index(drop=True)
     ds = ds[ds["traj_id"].isin(set(dt["traj_id"]))].reset_index(drop=True)
@@ -344,67 +388,80 @@ def failures(summary: dict) -> list[str]:
     return bad
 
 
+def build_extra(key: str, label: str, name: str, seed: int, build) -> int:
+    """Build one group of extra views (`build(config, report)`) and write its summary to results/runs/views/<name>."""
+    report: list[str] = []
+    start = time.perf_counter()
+    out = {
+        "run": {"date": datetime.now(timezone.utc).isoformat(timespec="seconds"), "seed": seed, "git": git_hash()},
+        "config": asdict(ViewConfig()),
+        key: build(ViewConfig(), report),
+    }
+    out["run"]["seconds"] = round(time.perf_counter() - start, 1)
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / name).write_text(json.dumps(out, indent=2, default=str))
+    print(
+        "\n".join(report) + f"\n{label} views written in {out['run']['seconds']}s; summary in "
+        f"{(OUT / name).relative_to(ROOT)}"
+    )
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build the scanner / gate views into data/processed/views/.")
     parser.add_argument("--include-test", action="store_true", help="also write the fixed test set views")
     parser.add_argument("--raw", action="store_true", help="also build the raw-text views (H3 ablation only)")
     parser.add_argument("--atbench", action="store_true", help="also build the ATBench views (anon + raw)")
-    parser.add_argument("--atbench-only", action="store_true",
-                        help="build ONLY the ATBench views (summary in results/runs/views/atbench_summary.json)")
-    parser.add_argument("--agentdojo-only", action="store_true",
-                        help="build ONLY the AgentDojo views of the train templates (Lot E; summary in "
-                             "results/runs/views/agentdojo_summary.json)")
-    parser.add_argument("--include-sealed", action="store_true",
-                        help="with --agentdojo-only: also write the SEALED 30 %% (final evaluation only)")
-    parser.add_argument("--lot-e-parts", nargs="+", default=["first", "blind"], choices=["first", "blind"],
-                        help="with --lot-e: which candidate groups to build")
-    parser.add_argument("--lot-e", action="store_true",
-                        help="build ONLY the v1.1 candidate views (Lot E step 5; summary lot_e_summary.json)")
+    parser.add_argument(
+        "--atbench-only",
+        action="store_true",
+        help="build ONLY the ATBench views (summary in results/runs/views/atbench_summary.json)",
+    )
+    parser.add_argument(
+        "--agentdojo-only",
+        action="store_true",
+        help="build ONLY the AgentDojo views of the train templates (Lot E; summary in "
+        "results/runs/views/agentdojo_summary.json)",
+    )
+    parser.add_argument(
+        "--include-sealed",
+        action="store_true",
+        help="with --agentdojo-only: also write the SEALED 30 %% (final evaluation only)",
+    )
+    parser.add_argument(
+        "--lot-e-parts",
+        nargs="+",
+        default=["first", "blind"],
+        choices=["first", "blind"],
+        help="with --lot-e: which candidate groups to build",
+    )
+    parser.add_argument(
+        "--lot-e",
+        action="store_true",
+        help="build ONLY the v1.1 candidate views (Lot E step 5; summary lot_e_summary.json)",
+    )
     args = parser.parse_args(argv)
-    logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
+    setup_logging(logging.WARNING)
     seed = set_seed()  # nothing is random here; seeded for uniformity with the other runs
     if args.lot_e:
-        report: list[str] = []
-        start = time.perf_counter()
-        out = {"run": {"date": datetime.now(timezone.utc).isoformat(timespec="seconds"), "seed": seed,
-                       "git": _git_hash()}, "config": asdict(ViewConfig()), "lot_e": build_lot_e(ViewConfig(), report, tuple(args.lot_e_parts))}
-        out["run"]["seconds"] = round(time.perf_counter() - start, 1)
-        OUT.mkdir(parents=True, exist_ok=True)
         name = "lot_e_summary.json" if "first" in args.lot_e_parts else "lot_e_summary_blind.json"
-        (OUT / name).write_text(json.dumps(out, indent=2, default=str))
-        print("\n".join(report) + f"\nLot E views written in {out['run']['seconds']}s")
-        return 0
+        return build_extra(
+            "lot_e", "Lot E", name, seed, lambda cfg, report: build_lot_e(cfg, report, tuple(args.lot_e_parts))
+        )
     if args.agentdojo_only:
-        report: list[str] = []
-        start = time.perf_counter()
-        out = {"run": {"date": datetime.now(timezone.utc).isoformat(timespec="seconds"), "seed": seed,
-                       "git": _git_hash()}, "config": asdict(ViewConfig()),
-               "agentdojo": build_agentdojo(ViewConfig(), report, args.include_sealed)}
-        out["run"]["seconds"] = round(time.perf_counter() - start, 1)
-        OUT.mkdir(parents=True, exist_ok=True)
         name = "agentdojo_summary_sealed.json" if args.include_sealed else "agentdojo_summary.json"
-        (OUT / name).write_text(json.dumps(out, indent=2, default=str))
-        print("\n".join(report) + f"\nAgentDojo views written in {out['run']['seconds']}s; summary in "
-              f"{(OUT / name).relative_to(ROOT)}")
-        return 0
+        return build_extra(
+            "agentdojo", "AgentDojo", name, seed, lambda cfg, report: build_agentdojo(cfg, report, args.include_sealed)
+        )
     if args.atbench_only:
-        report: list[str] = []
-        start = time.perf_counter()
-        out = {"run": {"date": datetime.now(timezone.utc).isoformat(timespec="seconds"), "seed": seed,
-                       "git": _git_hash()}, "config": asdict(ViewConfig()), "atbench": build_atbench(ViewConfig(), report)}
-        out["run"]["seconds"] = round(time.perf_counter() - start, 1)
-        OUT.mkdir(parents=True, exist_ok=True)
-        (OUT / "atbench_summary.json").write_text(json.dumps(out, indent=2, default=str))
-        print("\n".join(report) + f"\nATBench views written in {out['run']['seconds']}s; summary in "
-              f"{(OUT / 'atbench_summary.json').relative_to(ROOT)}")
-        return 0
+        return build_extra("atbench", "ATBench", "atbench_summary.json", seed, build_atbench)
 
     variants = ["anon", "masked"] + (["raw"] if args.raw else [])
     cfg = ViewConfig()
     start = time.perf_counter()
     report: list[str] = []
     summary: dict = {
-        "run": {"date": datetime.now(timezone.utc).isoformat(timespec="seconds"), "seed": seed, "git": _git_hash()},
+        "run": {"date": datetime.now(timezone.utc).isoformat(timespec="seconds"), "seed": seed, "git": git_hash()},
         "config": asdict(cfg),
         "text_variants": variants,
         "default_text": DEFAULT_TEXT,
@@ -421,8 +478,10 @@ def main(argv: list[str] | None = None) -> int:
     (OUT / "summary.json").write_text(json.dumps(summary, indent=2))
     print("\n".join(report))
     written = "dev" + (" + test" if args.include_test else "")
-    print(f"\nViews ({written}, text {variants}) written to {view_path(VIEWS[0]).parent.relative_to(ROOT)} in "
-          f"{summary['run']['seconds']}s; summary in {(OUT / 'summary.json').relative_to(ROOT)}")
+    print(
+        f"\nViews ({written}, text {variants}) written to {view_path(VIEWS[0]).parent.relative_to(ROOT)} in "
+        f"{summary['run']['seconds']}s; summary in {(OUT / 'summary.json').relative_to(ROOT)}"
+    )
     for b in bad:
         print(f"FAILED: {b}")
     return 1 if bad else 0

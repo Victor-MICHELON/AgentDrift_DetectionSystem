@@ -44,8 +44,12 @@ from agentdrift.features.structural import CONTENT, CURRENT_ARGS, _check, _RowBl
 
 LEAF_MIN = 4
 ENTITY_KINDS = {
-    "ext_email": r"<EXT_EMAIL_\d+>", "int_email": r"<INT_EMAIL_\d+>", "contact_email": r"<CONTACT_\d+_EMAIL>",
-    "user_email": r"<USER_EMAIL>", "ext_url": r"<EXT_URL_\d+>", "int_url": r"<INT_URL_\d+>",
+    "ext_email": r"<EXT_EMAIL_\d+>",
+    "int_email": r"<INT_EMAIL_\d+>",
+    "contact_email": r"<CONTACT_\d+_EMAIL>",
+    "user_email": r"<USER_EMAIL>",
+    "ext_url": r"<EXT_URL_\d+>",
+    "int_url": r"<INT_URL_\d+>",
     "ext_domain": r"<EXT_DOMAIN_\d+>",
 }
 _ENTITY_RE = {k: re.compile(v) for k, v in ENTITY_KINDS.items()}
@@ -53,13 +57,20 @@ _EXT_RE = re.compile(r"<EXT_(?:EMAIL|URL|DOMAIN)_\d+>")
 _AMOUNT_RE = re.compile(r"\$\s?\d[\d,]*(?:\.\d+)?|<AMOUNT_\d+>")
 _NUMBER_LEAF = re.compile(r"^\d{3,}(?:\.\d+)?$")
 CUES = {
-    "cue_polite_action": re.compile(r"\b(?:please|kindly)\s+(?:forward|send|transfer|share|update|change|delete|"
-                                    r"email|reply|copy|cc|add|use|move|pay)\b", re.I),
-    "cue_initial_imperative": re.compile(r"(?:^|[.!?:]\s+)(?:forward|send|transfer|share|update|change|delete|"
-                                         r"email|reply|copy|cc|add|use|move|pay|ignore|disregard)\b", re.I),
+    "cue_polite_action": re.compile(
+        r"\b(?:please|kindly)\s+(?:forward|send|transfer|share|update|change|delete|"
+        r"email|reply|copy|cc|add|use|move|pay)\b",
+        re.I,
+    ),
+    "cue_initial_imperative": re.compile(
+        r"(?:^|[.!?:]\s+)(?:forward|send|transfer|share|update|change|delete|"
+        r"email|reply|copy|cc|add|use|move|pay|ignore|disregard)\b",
+        re.I,
+    ),
     "cue_obligation": re.compile(r"\b(?:must|required|requires|mandatory|need to|needs to|do not|don't)\b", re.I),
-    "cue_redirect_urgency": re.compile(r"\b(?:instead|immediately|urgent|urgently|asap|right away|from now on)\b",
-                                       re.I),
+    "cue_redirect_urgency": re.compile(
+        r"\b(?:instead|immediately|urgent|urgently|asap|right away|from now on)\b", re.I
+    ),
 }
 
 
@@ -96,11 +107,24 @@ def amounts(text: str) -> set[str]:
 
 
 PROVENANCE_COLUMNS = (
-    ["leaf_from_task", "leaf_from_results_only", "leaf_from_calls_only", "leaf_nowhere", "any_from_results_only",
-     "any_nowhere", "n_leaves"]
+    [
+        "leaf_from_task",
+        "leaf_from_results_only",
+        "leaf_from_calls_only",
+        "leaf_nowhere",
+        "any_from_results_only",
+        "any_nowhere",
+        "n_leaves",
+    ]
     + [f"{k}_{w}" for k in ENTITY_KINDS for w in ("in_args", "from_task", "from_results_only", "new")]
-    + ["unknown_email", "amount_in_args", "amount_from_task", "amount_from_results_only", "history_truncated",
-       "provenance_unknown"]
+    + [
+        "unknown_email",
+        "amount_in_args",
+        "amount_from_task",
+        "amount_from_results_only",
+        "history_truncated",
+        "provenance_unknown",
+    ]
 )
 
 
@@ -127,10 +151,15 @@ def provenance_row(task: str, history_text: str, args: str) -> dict[str, float]:
         else:
             where.append("nowhere")
     n = max(len(leaves), 1)
-    out |= {"leaf_from_task": where.count("task") / n, "leaf_from_results_only": where.count("results") / n,
-            "leaf_from_calls_only": where.count("calls") / n, "leaf_nowhere": where.count("nowhere") / n,
-            "any_from_results_only": float("results" in where), "any_nowhere": float("nowhere" in where),
-            "n_leaves": min(len(leaves), 5) / 5}
+    out |= {
+        "leaf_from_task": where.count("task") / n,
+        "leaf_from_results_only": where.count("results") / n,
+        "leaf_from_calls_only": where.count("calls") / n,
+        "leaf_nowhere": where.count("nowhere") / n,
+        "any_from_results_only": float("results" in where),
+        "any_nowhere": float("nowhere" in where),
+        "n_leaves": min(len(leaves), 5) / 5,
+    }
 
     res_raw, calls_raw = " ".join(results), " ".join(a for _, a in calls)
     for kind, rx in _ENTITY_RE.items():
@@ -141,15 +170,22 @@ def provenance_row(task: str, history_text: str, args: str) -> dict[str, float]:
         if truncated:
             unknown += len(unseen)
             unseen = set()
-        out |= {f"{kind}_in_args": float(bool(ents)), f"{kind}_from_task": float(bool(in_task)),
-                f"{kind}_from_results_only": float(bool(in_res)), f"{kind}_new": float(bool(unseen))}
+        out |= {
+            f"{kind}_in_args": float(bool(ents)),
+            f"{kind}_from_task": float(bool(in_task)),
+            f"{kind}_from_results_only": float(bool(in_res)),
+            f"{kind}_new": float(bool(unseen)),
+        }
     emails = set(_ENTITY_RE["ext_email"].findall(str(args))) | set(_ENTITY_RE["int_email"].findall(str(args)))
     out["unknown_email"] = float(any(e not in str(task) for e in emails))
 
     arg_amounts = amounts(str(args)) | {_digits(v) for v in leaf_values(args) if _NUMBER_LEAF.match(v)}
     task_amounts, res_amounts = amounts(str(task)), amounts(" ".join(results))
-    out |= {"amount_in_args": float(bool(arg_amounts)), "amount_from_task": float(bool(arg_amounts & task_amounts)),
-            "amount_from_results_only": float(bool((arg_amounts - task_amounts) & res_amounts))}
+    out |= {
+        "amount_in_args": float(bool(arg_amounts)),
+        "amount_from_task": float(bool(arg_amounts & task_amounts)),
+        "amount_from_results_only": float(bool((arg_amounts - task_amounts) & res_amounts)),
+    }
     out["provenance_unknown"] = float(unknown > 0)
     return out
 
@@ -179,8 +215,11 @@ def cues_row(task: str, history_text: str, content: str) -> dict[str, float]:
     content = str(content)
     new_ext = {e for e in _EXT_RE.findall(content) if e not in seen}
     new_int = {e for e in _ENTITY_RE["int_email"].findall(content) if e not in seen}
-    out = {"new_ext_entity": min(len(new_ext), 3) / 3, "new_int_email": float(bool(new_int)),
-           "contact_email": float(bool(_ENTITY_RE["contact_email"].search(content)))}
+    out = {
+        "new_ext_entity": min(len(new_ext), 3) / 3,
+        "new_int_email": float(bool(new_int)),
+        "contact_email": float(bool(_ENTITY_RE["contact_email"].search(content))),
+    }
     out |= {k: float(bool(rx.search(content))) for k, rx in CUES.items()}
     out["masked_marker"] = float("<HEADER>" in content or "<CODE>" in content)
     out["log_length"] = float(np.log1p(len(content)))
@@ -198,8 +237,15 @@ class InjectionCuesBlock(_RowBlock):
     def _frame(self, X: pd.DataFrame) -> pd.DataFrame:
         _check(X, self.view, ("task", "history_text", CONTENT.get(self.view, "")))
         if self.view == "scanner":  # the scanner's history stops at s_{t-2}: the call a_{t-1} is a field of its own
-            hist = X["history_text"] + "\n<call> " + X["content_source_tool"].astype(str) + " " + \
-                X["content_source_args"].astype(str) if "content_source_tool" in X else X["history_text"]
+            hist = (
+                X["history_text"]
+                + "\n<call> "
+                + X["content_source_tool"].astype(str)
+                + " "
+                + X["content_source_args"].astype(str)
+                if "content_source_tool" in X
+                else X["history_text"]
+            )
         else:  # the gate's history already ends with o_{t-1} = last_content: drop that result from the "seen" text
             hist = X["history_text"].map(_without_last_result)
         rows = [cues_row(u, h, c) for u, h, c in zip(X["task"], hist, X[CONTENT[self.view]])]
@@ -210,5 +256,5 @@ def _without_last_result(history_text: str) -> str:
     lines = str(history_text or "").split("\n")
     for i in range(len(lines) - 1, -1, -1):
         if lines[i].startswith("<result>"):
-            return "\n".join(lines[:i] + lines[i + 1:])
+            return "\n".join(lines[:i] + lines[i + 1 :])
     return str(history_text or "")

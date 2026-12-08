@@ -24,12 +24,12 @@ import logging
 import sys
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 
 from agentdrift.config import INTERIM, ROOT, RUNS
-from agentdrift.evaluation.stats_tests import bootstrap_p, holm  # noqa: F401 (bootstrap_p used below)
+from agentdrift.evaluation.stats_tests import bootstrap_p, holm
 from agentdrift.models.experiment import OOF_KEYS, split_resamples
+from agentdrift.utils.run import setup_logging
 
 log = logging.getLogger(__name__)
 
@@ -61,11 +61,16 @@ VERSIONS = {
 # (hypothesis, model, reference, views)
 TESTS = [
     *[("C1 public detectors", v, "v0_1_baseline", ("scanner", "gate")) for v in ("sota_protectai_v2", "sota_deepset")],
-    *[("H4", v, "v0_1_baseline", ("scanner", "gate")) for v in ("v0_3a_direct", "v0_3b_stacked",
-                                                                 "v0_3b_stacked_domain")],
+    *[
+        ("H4", v, "v0_1_baseline", ("scanner", "gate"))
+        for v in ("v0_3a_direct", "v0_3b_stacked", "v0_3b_stacked_domain")
+    ],
     *[("H8", v, "v0_1_action", ("gate",)) for v in ("v0_5a_embed_action", "v0_5b_deberta_action")],
-    *[("H8 support", v, ref, ("gate",)) for v in ("v0_5a_embed_gate", "v0_5b_deberta_gate")
-      for ref in ("v0_1_baseline", "v0_3a_direct")],
+    *[
+        ("H8 support", v, ref, ("gate",))
+        for v in ("v0_5a_embed_gate", "v0_5b_deberta_gate")
+        for ref in ("v0_1_baseline", "v0_3a_direct")
+    ],
     ("H8 support", "v0_5b_deberta_gate_masked", "v0_5b_deberta_gate", ("gate",)),
 ]
 ATTACKS = ("full", "partial", "delayed")
@@ -114,9 +119,18 @@ def paired_test(model: str, reference: str, view: str, ev: str) -> dict:
     pa, ra = split_resamples(a, TARGETS, **BOOT)
     pb, rb = split_resamples(b, TARGETS, **BOOT)
     d = ra["pr_auc"] - rb["pr_auc"]
-    return {"model": model, "reference": reference, "view": view, "evaluation": ev,
-            "pr_auc_model": pa["pr_auc"], "pr_auc_reference": pb["pr_auc"], "delta": pa["pr_auc"] - pb["pr_auc"],
-            "low": float(d.quantile(0.025)), "high": float(d.quantile(0.975)), "p": bootstrap_p(d)}
+    return {
+        "model": model,
+        "reference": reference,
+        "view": view,
+        "evaluation": ev,
+        "pr_auc_model": pa["pr_auc"],
+        "pr_auc_reference": pb["pr_auc"],
+        "delta": pa["pr_auc"] - pb["pr_auc"],
+        "low": float(d.quantile(0.025)),
+        "high": float(d.quantile(0.975)),
+        "p": bootstrap_p(d),
+    }
 
 
 def tests() -> pd.DataFrame:
@@ -144,18 +158,22 @@ def h2_row() -> pd.DataFrame:
 
 
 def main(argv: list[str] | None = None) -> int:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    setup_logging(timestamps=True)
     versions = version_rows()
     COMPARISONS.mkdir(parents=True, exist_ok=True)
     versions.to_csv(COMPARISONS / "lot_c_versions.csv", index=False)
     t = tests()
     t.to_csv(COMPARISONS / "lot_c_tests.csv", index=False)
     from agentdrift.viz import plots
+
     plots.setup()
     plots.save(plots.plot_lot_c_synthesis(versions), "c_synthesis")
     fmt = {"float_format": lambda v: f"{v:.3f}", "index": False}
-    print(versions[["version", "view", "evaluation", "pr_auc", "pr_auc_low", "pr_auc_high", "recall@fpr0.01",
-                    "recall_delayed"]].to_string(**fmt))
+    print(
+        versions[
+            ["version", "view", "evaluation", "pr_auc", "pr_auc_low", "pr_auc_high", "recall@fpr0.01", "recall_delayed"]
+        ].to_string(**fmt)
+    )
     print(t.drop(columns=["pr_auc_model", "pr_auc_reference"]).to_string(**fmt))
     h2 = h2_row()
     if len(h2):

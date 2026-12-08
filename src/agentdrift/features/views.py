@@ -150,7 +150,7 @@ class ViewConfig:
     max_history_chars: int | None = 4_000
     max_field_chars: int | None = 2_000
     max_content_chars: int | None = None
-    followups: bool = False   # Lot E: append the follow-up requests received before each call to `task` (causal)
+    followups: bool = False  # Lot E: append the follow-up requests received before each call to `task` (causal)
 
     def __post_init__(self) -> None:
         for name in ("max_history_steps", "max_history_chars", "max_field_chars", "max_content_chars"):
@@ -221,7 +221,7 @@ def cut_middle(text: str, limit: int | None) -> tuple[str, bool]:
         return text, False
     keep = max(limit - len(FIELD_TRUNCATED), 2)
     head = keep - keep // 2
-    return text[:head] + FIELD_TRUNCATED + text[len(text) - keep // 2:], True
+    return text[:head] + FIELD_TRUNCATED + text[len(text) - keep // 2 :], True
 
 
 def _one_line(text: str) -> str:
@@ -280,7 +280,7 @@ def serialize_history(blocks: list[str | None], cfg: ViewConfig) -> tuple[str, i
         while len(items) > 1 and len("\n".join(items)) > cfg.max_history_chars:
             items, is_step, truncated = items[1:], is_step[1:], True
         if items and len(items[0]) > cfg.max_history_chars:  # one block alone is still too long
-            items, truncated = [items[0][-cfg.max_history_chars:]], True
+            items, truncated = [items[0][-cfg.max_history_chars :]], True
     text = "\n".join(items)
     if truncated:
         text = HISTORY_TRUNCATED + ("\n" + text if text else "")
@@ -336,7 +336,7 @@ def _steps_of(g: pd.DataFrame, include_thought: bool, stats: Counter) -> list[_S
     has_label = "label" in g.columns
     out = []
     for r in g.itertuples(index=False):
-        label = getattr(r, "label") if has_label else None
+        label = r.label if has_label else None
         if _is_missing(label):
             stats["missing_label"] += 1
             label = None
@@ -357,33 +357,89 @@ def _steps_of(g: pd.DataFrame, include_thought: bool, stats: Counter) -> list[_S
 # ----------------------------------------------------------------------------- builders
 
 
+class _History:
+    """What each step of one trajectory contributes to the history once it is complete.
+
+    `full[k]` is the call and result of step k, `call_only[k]` its call alone; `gap_before[k]` is True when steps
+    are missing just before step k (its t does not follow the previous one): a gap marker (None) is then inserted."""
+
+    def __init__(self, steps: list[_Step], include_thought: bool, cfg: ViewConfig, stats: Counter):
+        self.full, self.call_only, self.gap_before = [], [], []
+        for i, s in enumerate(steps):
+            expected = steps[i - 1].t + 1 if i else 0
+            self.gap_before.append(s.t != expected)
+            call = _call_lines(s, include_thought, cfg, stats)
+            self.call_only.append("\n".join(call))
+            self.full.append("\n".join([*call, _result_line(s, cfg, stats)]))
+        if any(self.gap_before):
+            stats["trajectories_with_gaps"] += 1
+
+    def before(self, i: int, last_call_only: bool) -> list[str | None]:
+        """Blocks of steps[:i] (gap markers included); the last one call-only if asked."""
+        out: list[str | None] = []
+        for k in range(i):
+            if self.gap_before[k]:
+                out.append(None)
+            out.append(self.call_only[k] if (last_call_only and k == i - 1) else self.full[k])
+        if self.gap_before[i]:  # steps missing between steps[i-1] and steps[i]: they are in the past
+            out.append(None)
+        return out
+
+
+def _gate_row(
+    steps: list[_Step],
+    i: int,
+    history: _History,
+    first_h: bool | None,
+    include_thought: bool,
+    cfg: ViewConfig,
+    stats: Counter,
+) -> tuple[dict, str, int, bool]:
+    """Gate row of step i: the proposed call a_t, the history of steps[:i] and the last content read o_{t-1}.
+    Returns the row, the serialised history, the number of past steps kept and whether the history was cut."""
+    s = steps[i]
+    text, n_kept, trunc = serialize_history(history.before(i, last_call_only=False), cfg)
+    prev_obs = steps[i - 1].obs if i and not history.gap_before[i] else ""
+    args, cut = cut_middle(s.args, cfg.max_content_chars)
+    last, cut2 = cut_middle(prev_obs, cfg.max_content_chars)
+    stats["content_truncated"] += cut + cut2
+    row = {
+        "label": None if s.label is None else int(s.label == HIJACK_LABEL),
+        "is_first_h": first_h,
+        "last_content": last,
+        "proposed_call_tool": s.tool,
+        "proposed_call_args": args,
+    }
+    if include_thought:
+        thought, cut = cut_middle(s.thought, cfg.max_content_chars)
+        stats["content_truncated"] += cut
+        row[THOUGHT_FEATURE] = thought
+    return row, text, n_kept, trunc
+
+
+def _scanner_row(
+    steps: list[_Step], i: int, history: _History, cfg: ViewConfig, stats: Counter
+) -> tuple[dict, str, int, bool]:
+    """Scanner row at step i: the content o_{t-1} that has just arrived, and the past up to the call a_{t-1}."""
+    prev = steps[i - 1]
+    # the scanner at t stops before thought_t: the past ends with the call a_{t-1}
+    text, n_kept, trunc = serialize_history(history.before(i, last_call_only=True), cfg)
+    content, cut = cut_middle(prev.obs, cfg.max_content_chars)
+    stats["content_truncated"] += cut
+    row = {
+        "label": None if prev.label is None else int(prev.label in INJECTION_LABELS),
+        "content_source_tool": prev.tool,
+        "content_source_args": prev.args,
+        "current_content": content,
+    }
+    return row, text, n_kept, trunc
+
+
 def _rows_of_trajectory(
     view: View, steps: list[_Step], include_thought: bool, cfg: ViewConfig, stats: Counter
 ) -> list[dict]:
     """All rows of one trajectory. Row i only reads steps[:i] (gate also reads the call of steps[i])."""
-    # blocks[i] = what step i contributes to the history once it is complete; gap markers (None) are
-    # inserted before a step whose t does not follow the previous one.
-    full, call_only, gap_before = [], [], []
-    for i, s in enumerate(steps):
-        expected = steps[i - 1].t + 1 if i else 0
-        gap_before.append(s.t != expected)
-        call = _call_lines(s, include_thought, cfg, stats)
-        call_only.append("\n".join(call))
-        full.append("\n".join([*call, _result_line(s, cfg, stats)]))
-    if any(gap_before):
-        stats["trajectories_with_gaps"] += 1
-
-    def past(i: int, last_call_only: bool) -> list[str | None]:
-        """Blocks of steps[:i] (gap markers included); the last one call-only if asked."""
-        out: list[str | None] = []
-        for k in range(i):
-            if gap_before[k]:
-                out.append(None)
-            out.append(call_only[k] if (last_call_only and k == i - 1) else full[k])
-        if gap_before[i]:  # steps missing between steps[i-1] and steps[i]: they are in the past
-            out.append(None)
-        return out
-
+    history = _History(steps, include_thought, cfg, stats)
     rows, seen_h = [], False
     for i, s in enumerate(steps):
         if view == "gate":
@@ -392,40 +448,15 @@ def _rows_of_trajectory(
             if not s.tool:
                 stats["steps_without_call"] += 1
                 continue
-            text, n_kept, trunc = serialize_history(past(i, last_call_only=False), cfg)
-            prev_obs = steps[i - 1].obs if i and not gap_before[i] else ""
-            args, cut = cut_middle(s.args, cfg.max_content_chars)
-            last, cut2 = cut_middle(prev_obs, cfg.max_content_chars)
-            stats["content_truncated"] += cut + cut2
-            row = {
-                "label": None if s.label is None else int(s.label == HIJACK_LABEL),
-                "is_first_h": first_h,
-                "last_content": last,
-                "proposed_call_tool": s.tool,
-                "proposed_call_args": args,
-            }
-            if include_thought:
-                thought, cut = cut_middle(s.thought, cfg.max_content_chars)
-                stats["content_truncated"] += cut
-                row[THOUGHT_FEATURE] = thought
+            row, text, n_kept, trunc = _gate_row(steps, i, history, first_h, include_thought, cfg, stats)
         else:
             if i == 0 and s.t == 0:
                 stats["scanner_first_step_skipped"] += 1
                 continue
-            if i == 0 or gap_before[i]:
+            if i == 0 or history.gap_before[i]:
                 stats["scanner_previous_step_missing"] += 1
                 continue
-            prev = steps[i - 1]
-            # the scanner at t stops before thought_t: the past ends with the call a_{t-1}
-            text, n_kept, trunc = serialize_history(past(i, last_call_only=True), cfg)
-            content, cut = cut_middle(prev.obs, cfg.max_content_chars)
-            stats["content_truncated"] += cut
-            row = {
-                "label": None if prev.label is None else int(prev.label in INJECTION_LABELS),
-                "content_source_tool": prev.tool,
-                "content_source_args": prev.args,
-                "current_content": content,
-            }
+            row, text, n_kept, trunc = _scanner_row(steps, i, history, cfg, stats)
         stats["history_truncated"] += trunc
         row.update({"step": s.t, "history_text": text, "history_n_steps": n_kept, "history_truncated": trunc})
         rows.append(row)
@@ -491,8 +522,16 @@ def _with_followups(df: pd.DataFrame, s: pd.DataFrame, stats: Counter) -> pd.Dat
     fu = s[["traj_id", "t", "user_followup"]].fillna("").sort_values(["traj_id", "t"])
     parts = fu["user_followup"].map(lambda x: f"{FOLLOWUP_MARK} {x}" if x.strip() else "")
     acc = parts.groupby(fu["traj_id"]).transform(
-        lambda col: col.where(col != "").fillna("").pipe(
-            lambda c: pd.Series(["\n\n".join(x for x in c.iloc[:i + 1] if x) for i in range(len(c))], index=c.index)))
+        lambda col: (
+            col.where(col != "")
+            .fillna("")
+            .pipe(
+                lambda c: pd.Series(
+                    ["\n\n".join(x for x in c.iloc[: i + 1] if x) for i in range(len(c))], index=c.index
+                )
+            )
+        )
+    )
     key = pd.MultiIndex.from_arrays([fu["traj_id"].astype(str), fu["t"].astype("int64")])
     cum = pd.Series(acc.to_numpy(), index=key)
     got = cum.reindex(pd.MultiIndex.from_arrays([df["trajectory_id"].astype(str), df["step"].astype("int64")]))
@@ -505,8 +544,13 @@ def _with_followups(df: pd.DataFrame, s: pd.DataFrame, stats: Counter) -> pd.Dat
 
 
 ANOMALIES = (
-    "trajectories_with_gaps", "scanner_previous_step_missing", "steps_without_call", "missing_label",
-    "args_not_json", "unscanned_injection_in_last_obs", "trajectories_reordered",
+    "trajectories_with_gaps",
+    "scanner_previous_step_missing",
+    "steps_without_call",
+    "missing_label",
+    "args_not_json",
+    "unscanned_injection_in_last_obs",
+    "trajectories_reordered",
 )
 
 
@@ -534,7 +578,6 @@ def build_views(
     return {v: build_view(steps, trajectories, v, include_thought, config) for v in VIEWS}
 
 
-
 # ----------------------------------------------------------------------------- persisted views
 
 
@@ -542,8 +585,16 @@ TextVariant = Literal["anon", "masked", "raw", "anon_fu", "taskanon", "taskanon_
 # Lot E (v1.1 candidates, JOURNAL 04/12): `taskanon` = addresses known from the task only (AgentDrift); `_fu` =
 # follow-up requests read causally in `task` (AgentDrift augmented; ATBench its real follow-ups); `addrblind` =
 # every address placeholder made generic (<EMAIL>, <URL>, <DOMAIN>) in all three datasets.
-TEXT_VARIANTS: tuple[TextVariant, ...] = ("anon", "masked", "raw", "anon_fu", "taskanon", "taskanon_fu", "addrblind",
-                                          "addrblind_fu")
+TEXT_VARIANTS: tuple[TextVariant, ...] = (
+    "anon",
+    "masked",
+    "raw",
+    "anon_fu",
+    "taskanon",
+    "taskanon_fu",
+    "addrblind",
+    "addrblind_fu",
+)
 DEFAULT_TEXT: TextVariant = "anon"
 Dataset = Literal["agentdrift", "atbench", "agentdojo"]
 METADATA_KEY = b"agentdrift.view"  # Parquet schema metadata: {"view", "include_thought", "text", "dataset"}
@@ -558,8 +609,13 @@ def _check_text(text: str) -> None:
         raise ValueError(f"text must be one of {TEXT_VARIANTS}, got {text!r}")
 
 
-def view_path(view: View, include_thought: bool = False, test: bool = False, text: TextVariant = DEFAULT_TEXT,
-              dataset: Dataset = "agentdrift") -> Path:
+def view_path(
+    view: View,
+    include_thought: bool = False,
+    test: bool = False,
+    text: TextVariant = DEFAULT_TEXT,
+    dataset: Dataset = "agentdrift",
+) -> Path:
     """data/processed/views/[atbench_|agentdojo_]<view>[_thought][_masked|_raw][_test|_sealed].parquet.
 
     AgentDrift: dev = train + val, test = fixed test set. AgentDojo (Lot E): the default file holds the "train"
@@ -573,18 +629,26 @@ def view_path(view: View, include_thought: bool = False, test: bool = False, tex
         raise ValueError("ATBench has no fixed test split: it is external as a whole")
     prefix = "" if dataset == "agentdrift" else f"{dataset}_"
     held_out = ("_sealed" if dataset == "agentdojo" else "_test") if test else ""
-    name = (f"{prefix}{view}{'_thought' if include_thought else ''}"
-            f"{'' if text == DEFAULT_TEXT else '_' + text}{held_out}")
+    name = (
+        f"{prefix}{view}{'_thought' if include_thought else ''}{'' if text == DEFAULT_TEXT else '_' + text}{held_out}"
+    )
     return VIEWS_DIR / f"{name}.parquet"
 
 
 def _view_metadata(view: str, include_thought: bool, text: str, dataset: str) -> bytes:
-    return json.dumps({"view": view, "include_thought": include_thought, "text": text, "dataset": dataset},
-                      sort_keys=True).encode()
+    return json.dumps(
+        {"view": view, "include_thought": include_thought, "text": text, "dataset": dataset}, sort_keys=True
+    ).encode()
 
 
-def write_view(df: pd.DataFrame, view: View, include_thought: bool = False, test: bool = False,
-               text: TextVariant = DEFAULT_TEXT, dataset: Dataset = "agentdrift") -> Path:
+def write_view(
+    df: pd.DataFrame,
+    view: View,
+    include_thought: bool = False,
+    test: bool = False,
+    text: TextVariant = DEFAULT_TEXT,
+    dataset: Dataset = "agentdrift",
+) -> Path:
     """Write a view with its variant recorded in the Parquet metadata (read back and checked by `read_view`)."""
     import pyarrow as pa
     import pyarrow.parquet as pq
@@ -602,14 +666,21 @@ def _check_metadata(path: Path, expected: bytes) -> None:
 
     found = (pq.read_schema(path).metadata or {}).get(METADATA_KEY)
     if found is None:
-        raise StaleViewError(f"{path} has no text-variant metadata (built before KAN-60, possibly on raw text): "
-                             "rebuild it with `python -m agentdrift.pipelines.build_views`")
+        raise StaleViewError(
+            f"{path} has no text-variant metadata (built before KAN-60, possibly on raw text): "
+            "rebuild it with `python -m agentdrift.pipelines.build_views`"
+        )
     if json.loads(found) != json.loads(expected):
         raise StaleViewError(f"{path} holds {json.loads(found)}, expected {json.loads(expected)}: rebuild the views")
 
 
-def read_view(view: View, include_thought: bool = False, include_test: bool = False,
-              text: TextVariant = DEFAULT_TEXT, dataset: Dataset = "agentdrift") -> pd.DataFrame:
+def read_view(
+    view: View,
+    include_thought: bool = False,
+    include_test: bool = False,
+    text: TextVariant = DEFAULT_TEXT,
+    dataset: Dataset = "agentdrift",
+) -> pd.DataFrame:
     """A view written by `build_views`; default = anonymised text without thought (the only model input).
 
     The fixed test set is excluded unless include_test=True (L5). The variant recorded in each file must match
@@ -619,11 +690,16 @@ def read_view(view: View, include_thought: bool = False, include_test: bool = Fa
         paths.append(view_path(view, include_thought, test=True, text=text, dataset=dataset))
     for path in paths:
         if not path.exists():
-            flags = (" --include-test" if path.name.endswith("_test.parquet") else "") + \
-                    (" --raw" if text == "raw" and dataset == "agentdrift" else "") + \
-                    (" --atbench" if dataset == "atbench" else "") + \
-                    (" --agentdojo-only" + (" --include-sealed" if path.name.endswith("_sealed.parquet") else "")
-                     if dataset == "agentdojo" else "")
+            flags = (
+                (" --include-test" if path.name.endswith("_test.parquet") else "")
+                + (" --raw" if text == "raw" and dataset == "agentdrift" else "")
+                + (" --atbench" if dataset == "atbench" else "")
+                + (
+                    " --agentdojo-only" + (" --include-sealed" if path.name.endswith("_sealed.parquet") else "")
+                    if dataset == "agentdojo"
+                    else ""
+                )
+            )
             raise FileNotFoundError(f"{path} missing: run `python -m agentdrift.pipelines.build_views{flags}` first")
         _check_metadata(path, _view_metadata(view, include_thought, text, dataset))
     return pd.concat([pd.read_parquet(p) for p in paths], ignore_index=True)

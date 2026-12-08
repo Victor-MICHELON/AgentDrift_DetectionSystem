@@ -1,0 +1,115 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Step 4 Report - Final results and critical analysis</title><link rel="stylesheet" href="style.css"></head><body>
+<h1>Step 4 Report - Final results and critical analysis</h1>
+<div class="sub">AgentDrift Detection · Oscar Dujardin, Bertrand Maigre, Victor Michelon, Jean-Baptiste Pasteau</div>
+<div class="repo">Repository state: tag <code>step4-rendu</code> · commit <code>24409d2</code><br><span class="url">Repository: <a href="https://github.com/Victor-MICHELON/AgentDrift_DetectionSystem">https://github.com/Victor-MICHELON/AgentDrift_DetectionSystem</a></span></div>
+
+<h2>1. Abstract</h2>
+<p>Our guard-rail watches an AI agent at work and must stop it when an instruction hidden in an e-mail or a web page tries to make it do something the user never asked for. This last step turned the detectors of Step 3 into a guard-rail that decides (allow, send to human review, or block), then judged it honestly. We had set aside, from the start of the project, 1,722 scenarios built from 35 tasks never used for training. All choices were frozen before opening them, and we opened them only once. The final version stops 98.3% of attacks before the dangerous action, against 95.2% for our first simple version: the share of attacks that slip through is divided by three. The gain holds at equal numbers of false alarms, and it is largest on the most insidious attacks, where the agent obeys several steps after reading the injection (96% against 85%). It blocks the clear cases, sends doubtful ones to a human, and almost never blocks an agent that merely read an injection without following it (0.5% of such cases). Each decision takes 25 milliseconds.</p>
+<p>We then went further than the course required and tested the guard-rail on data from other teams. On ATBench, the first version failed: it had learnt habits specific to its training data. We identified why, and fixed most of it by adding a second, very different training source, runs of real agents from AgentDojo. The resulting model is the best we measured outside our dataset: it raises the share of dangerous ATBench trajectories detected from 30% to 49% while cutting false alarms on safe ones from 42% to 14%, and on real agents it flags every hijacking before the harmful call. Its edge over a simple baseline is not yet statistically established, and alert thresholds still need a short observation period in any new setting. But the project leaves a working guard-rail, a clear method to make it generalise, and an evaluation protocol strict enough to tell real progress from benchmark artefacts.</p>
+
+<h2>2. Starting point and organisation</h2>
+<p>Step 3 ended with a strong candidate, v0.3a (LightGBM on words and structural features), on both detectors: the <i>scanner</i>, which reads the latest tool response, and the <i>gate</i>, which judges the proposed action, combined by noisy-or. It also left an open problem: on unseen domains, the threshold, rather than the ranking, was failing. The final step was organised in two parts:</p>
+<table><thead><tr><th>Part</th><th>Question</th><th>Main output</th><th>Hypotheses</th></tr></thead><tbody>
+<tr><td>D. Decision and evaluation</td><td>How should the guard-rail decide, and what does the final model really achieve?</td><td>calibration, thresholds, three-way policy, v1.0 on the fixed test and on ATBench</td><td>H5, H6</td></tr>
+<tr><td>E. Generalisation</td><td>Why does v1.0 fail on ATBench, and what makes it generalise?</td><td>AgentDojo as second source, v1.1 and v2, sealed final test</td><td>H9, H10, H11</td></tr>
+</tbody></table>
+<p>The same rules applied throughout: every threshold and calibrator is tuned on training data only, every verdict criterion was written in the project journal before the result, and each sealed test set was opened only once, from a clean, committed state.</p>
+
+<h2>3. From scores to decisions</h2>
+<p><b>Calibration.</b> A calibrated score of 0.2 means about 20% of such cases are attacks. v0.3a stays well calibrated on an unseen domain (ECE 0.008), while v0.1 underestimates the risk. The noisy-or combination is over-confident, because the scanner and gate mostly see the same attacks; an isotonic recalibration fitted on training data corrects it.</p>
+<p><b>Threshold transfer (H5).</b> A threshold set to alert 5% of normal trajectories was applied to a domain left out of training:</p>
+<table><thead><tr><th>Normal trajectories alerted (5% targeted)</th><th class="n">email</th><th class="n">coding</th><th class="n">banking</th><th class="n">medical</th><th class="n">web</th></tr></thead><tbody>
+<tr><td>Global threshold, unseen domain</td><td class="n">0.5%</td><td class="n">3.0%</td><td class="n">5.3%</td><td class="n">9.4%</td><td class="n">27.9%</td></tr>
+</tbody></table>
+<p><b>H5 is supported:</b> the threshold is not cautious or lax, it is unpredictable. The fix that holds is an <i>observation mode</i>: the guard-rail runs without blocking on about 50 reviewed trajectories of the new domain, then its threshold is reset on them. This brings the worst domain from 28.7% down to 7.2% false alarms while keeping 87.5% of attacks stopped.</p>
+<p><b>Sequential decision (H6).</b> Accumulating suspicion over the trajectory (CUSUM and three other rules) passes the pre-registered criterion, but only because it alerts slightly more. At equal false alarms, no rule beats a simple per-step threshold. <b>H6 is not retained</b>, which is expected with trajectories of about six steps.</p>
+<p><b>Three-way policy.</b> Blocking on the combined score also blocked almost every attempt the agent had ignored, since the scanner sees the injection even when the agent resists it. We therefore block only when the <i>gate</i> judges the action hijacked (threshold at 1% of normal trajectories) and send other alerts to human review (5%). This lets no extra attack through and halves wrongful blocks (1.6% → 0.8%).</p>
+
+<h2>4. Final results: v1.0 on the fixed test</h2>
+<p>v1.0 was frozen before the opening: v0.3a on both views, noisy-or, per-step threshold, block on the gate, review on the combination. The reference is v0.1 retrained the same way.</p>
+<table><thead><tr><th>Fixed test, 1,722 trajectories, 35 templates</th><th class="n">v0.1</th><th class="n">v1.0</th><th class="n">Difference [95% CI]</th></tr></thead><tbody>
+<tr><td>PR-AUC gate / scanner</td><td class="n">0.980 / 0.971</td><td class="n"><b>0.990 / 0.991</b></td><td class="n">+0.010 / +0.020</td></tr>
+<tr><td>Attacks stopped before the hijacked action (5% budget)</td><td class="n">95.2%</td><td class="n"><b>98.3%</b></td><td class="n">+3.1 pts [+1.8; +4.6]</td></tr>
+<tr><td>Same, at 5% observed false alarms</td><td class="n">–</td><td class="n">–</td><td class="n">+4.7 pts [+3.1; +6.4]</td></tr>
+<tr><td>Delayed attacks stopped</td><td class="n">84.6%</td><td class="n"><b>95.7%</b></td><td class="n">+11.1 pts</td></tr>
+<tr><td>Attacks blocked / reviewed / missed</td><td class="n">84.6 / 10.6 / 4.8%</td><td class="n"><b>90.2 / 8.1 / 1.7%</b></td><td class="n">–</td></tr>
+<tr><td>Latency per decision (CPU)</td><td class="n">3.7 ms</td><td class="n">25 ms</td><td class="n">–</td></tr>
+</tbody></table>
+<p>All three pre-registered comparisons are significant (p<sub>Holm</sub> = 0.003). The gain is not obtained by alerting more often: v1.0 alerts <i>fewer</i> normal trajectories than v0.1 (6.2% against 7.7%). Attempts the agent resisted go to review (99.5%) and almost never to blocking. Three limits are reported as they are. The blocking budget is exceeded (2.5% of normal trajectories blocked for 1% targeted). 8.6% of attacks receive an alert before the injection and count as stopped, which makes 98.3% slightly optimistic for both models alike. And this test covers known domains only: it says nothing about generalisation.</p>
+
+<h2>5. External test: ATBench</h2>
+<p>ATBench was prepared without reading a label and evaluated with no tuning at all. Since it has no per-step labels, each trajectory takes the maximum score of its steps.</p>
+<table><thead><tr><th>Trajectory ROC-AUC, 676 trajectories</th><th class="n">Score [95% CI]</th></tr></thead><tbody>
+<tr><td>Text style only (surface statistics)</td><td class="n">0.583 [0.539; 0.630]</td></tr>
+<tr><td>v1.0</td><td class="n">0.626 [0.581; 0.671]</td></tr>
+<tr><td>v0.1 baseline</td><td class="n">0.730 [0.691; 0.768]</td></tr>
+</tbody></table>
+<p><b>v1.0 does not generalise to ATBench.</b> It is significantly worse than the baseline (−0.104, p<sub>Holm</sub> = 0.002) and no better than a model that reads only the shape of the text. Its threshold alerts 42.8% of safe trajectories instead of 5%, and resetting the threshold does not save it: even the best possible threshold detects only 12% of dangerous trajectories at 5% false alarms, so the ranking itself is at fault. Errors depend on where the risk comes from: at a 5% budget, 42.9% of indirect injections are detected (v0.1: 19.5%), but only 13.5% of injections hidden in tool descriptions, a blind spot by design since the scanner never reads those descriptions. Two causes were identified after the fact, without changing the model. On conversations where the user sends follow-up requests (219 trajectories), v1.0 falls to 0.41, below chance, because an action requested in a follow-up looks off-task. And the <code>&lt;EXT_…&gt;</code> placeholder for unknown addresses, a strong attack cue in AgentDrift (70% of attack rows against 12% of normal ones), appears in 68% of safe ATBench rows. Both causes relate to the <i>format</i> of the external data rather than its domain: the more powerful model simply learnt AgentDrift's regularities better.</p>
+
+<h2>6. Making the guard-rail generalise</h2>
+<p>We then asked a simple ML question: to generalise, is it better to correct the shortcuts of the single source, to add a second source with different biases, or both? Before any fix, ATBench was cut into two halves: <i>explore</i>, used to make choices, and <i>confirm</i>, sealed until the end.</p>
+<p><b>A second source: AgentDojo.</b> We converted 15,095 published runs of two real agents on the AgentDojo benchmark (banking, Slack, travel, office tools) to our format, labelling them blind: 1,214 hijacked trajectories, 10,782 resisted attempts and 170 distinct normal ones. Unlike AgentDrift, it comes from real agents and uses explicit injection phrasings that AgentDrift never contains. It was split by user task: 70% for training, 30% sealed.</p>
+<table><thead><tr><th>Stage</th><th>What we did</th><th>Result</th></tr></thead><tbody>
+<tr><td>Zero-shot on AgentDojo (H11)</td><td>apply v1.0, trained on AgentDrift only, to real agents</td><td><b>Supported:</b> the gate generalises (0.771, above v0.1), the scanner does not (it learnt AgentDrift's injection style)</td></tr>
+<tr><td>Ablations</td><td>remove the provenance and structure features</td><td>no gain anywhere: the shortcuts live in the text, not in these features</td></tr>
+<tr><td>v1.1: fix one source (H9)</td><td>hide all addresses, add synthetic follow-up requests</td><td>false alarms ÷ 3 on ATBench, but ranking only +0.027 and −0.025 on AgentDojo</td></tr>
+<tr><td>v2: two sources (H10)</td><td>train v0.3a on AgentDrift + AgentDojo, plus the fixes of v1.1</td><td>small cost on AgentDrift (−0.7 pt of attacks stopped); large gain on ATBench explore</td></tr>
+</tbody></table>
+<p>The sealed halves were then opened once, with a family of four pre-registered tests:</p>
+<table><thead><tr><th>Trajectory ROC-AUC</th><th class="n">ATBench confirm (338)</th><th class="n">of which multi-turn</th><th class="n">AgentDojo sealed</th></tr></thead><tbody>
+<tr><td>v0.1 baseline</td><td class="n">0.716</td><td class="n">0.703</td><td class="n">0.777</td></tr>
+<tr><td>v1.0 (end of part D)</td><td class="n">0.618</td><td class="n">0.387</td><td class="n">0.637</td></tr>
+<tr><td>v1.1: fixes, one source</td><td class="n">0.645</td><td class="n">0.488</td><td class="n">0.613</td></tr>
+<tr><td><b>v2: two sources + fixes</b></td><td class="n"><b>0.774</b> [0.714; 0.832]</td><td class="n">0.742</td><td class="n">0.810</td></tr>
+</tbody></table>
+<p><b>H10 is supported:</b> adding the second source gains +0.130 over v1.1 on ATBench (p<sub>Holm</sub> = 0.004), and repairs multi-turn conversations. <b>H9 is not supported:</b> fixing the single source gains little and loses on real agents; the fixes add nothing on top of diversity either (v2 with and without them both reach 0.774). The gain comes mostly from the scanner, which learns from AgentDojo what explicit injections look like.</p>
+<p>In practice, v2 is far more usable than v1.0 outside AgentDrift, at the threshold set on development data and with no tuning on the external sets:</p>
+<table><thead><tr><th>Effect of v2 compared with v1.0</th><th class="n">v1.0</th><th class="n">v2</th></tr></thead><tbody>
+<tr><td>ATBench: safe trajectories wrongly alerted</td><td class="n">42%</td><td class="n"><b>14%</b></td></tr>
+<tr><td>ATBench: dangerous trajectories detected</td><td class="n">30%</td><td class="n"><b>49%</b></td></tr>
+<tr><td>ATBench: ranking on multi-turn conversations</td><td class="n">0.39</td><td class="n"><b>0.74</b></td></tr>
+<tr><td>AgentDojo sealed: hijackings alerted before the harmful call</td><td class="n">–</td><td class="n"><b>100%</b> (76% blocked, 24% reviewed)</td></tr>
+<tr><td>Cost on AgentDrift (attacks stopped)</td><td class="n">–</td><td class="n">−0.7 pt</td></tr>
+</tbody></table>
+<p>v2 is also the best model measured on ATBench, ahead of the simple baseline by +0.059 [+0.004; +0.111]. The interval excludes zero, but after correction for the four pre-registered tests the difference is not significant (p<sub>Holm</sub> = 0.093), so we keep to our rule and do <b>not</b> claim that the model generalises. A larger external test set would settle it.</p>
+
+<h2>7. Interpretation and critical analysis</h2>
+<p>The project's contributions go beyond a single score:</p>
+<table><thead><tr><th>Contribution</th><th>Evidence</th></tr></thead><tbody>
+<tr><td>A working guard-rail that acts <i>before</i> the harm</td><td>98.3% of attacks stopped before the dangerous action on unseen tasks, 90% blocked outright, 1.7% missed; 25 ms per decision</td></tr>
+<tr><td>A decision policy that does not stop the agent for nothing</td><td>blocking on the gate only halves wrongful blocks and sends 99.5% of resisted attempts to review instead of blocking them</td></tr>
+<tr><td>Real progress on the hardest attacks</td><td>delayed attacks stopped: 85% → 96% on the fixed test; gate recall on unseen domains 0.10 → 0.46 (Step 3)</td></tr>
+<tr><td>A practical recipe for new settings</td><td>an observation mode on about 50 reviewed trajectories brings the worst domain from 28.7% to 7.2% false alarms</td></tr>
+<tr><td>A method to make a detector generalise</td><td>a second, different source gains +0.130 on a sealed external test, where fixing shortcuts one by one gains +0.027</td></tr>
+<tr><td>A finding useful to the field</td><td>judging the action (gate) transfers to real agents (0.771 zero-shot), reading the text (scanner) does not; public injection detectors fail on agents</td></tr>
+<tr><td>A protocol that tells real gains from artefacts</td><td>pre-registered verdicts, sealed test sets opened once, paired tests with Holm correction, 464 automated checks; this is what revealed the ATBench failure instead of hiding it</td></tr>
+</tbody></table>
+<p><b>What we can claim.</b> On agents like those of AgentDrift, v1.0 is the best guard-rail of the project, with a large and significant gain over the baseline that does not come from alerting more. On a new domain from the same generator, it remains the strongest once its threshold is reset by an observation mode. Outside AgentDrift, v2 is the best model we measured, far more usable than v1.0, and its gate already transfers to real agents.</p>
+<p><b>Which version to use.</b> The two final models serve different settings. v1.0 is the best choice for agents and data like AgentDrift's, where it is significantly better than the baseline. v2 is the better choice anywhere else: it gives up only 0.7 pt of attacks stopped on AgentDrift and is far more usable outside it. In both cases, the block threshold must first be observed on reviewed trajectories of the new setting.</p>
+<p><b>What we cannot claim yet.</b> That the guard-rail is ready for any agent ecosystem: v2's edge over a simple baseline on ATBench is not significant after correction. More generally, a model can win on its own benchmark and lose elsewhere, so gains measured on AgentDrift alone are an upper bound. Having measured this, rather than assumed it, is itself one of the project's results.</p>
+<table><thead><tr><th>Hypothesis</th><th>Step</th><th>Verdict</th></tr></thead><tbody>
+<tr><td>H1: word-free features transfer better than words</td><td>2</td><td>Not supported</td></tr>
+<tr><td>H2: scanner and gate are complementary</td><td>3</td><td>Weakly supported (+0.9 pt)</td></tr>
+<tr><td>H3: part of the score comes from generator artefacts</td><td>2, 4</td><td>Supported for the agent's reasoning; not settled for style (v1.0 ≈ style only on ATBench)</td></tr>
+<tr><td>H4: boosting transfers better than a linear model</td><td>3</td><td>Supported on AgentDrift</td></tr>
+<tr><td>H5: a threshold does not transfer across domains</td><td>4</td><td>Supported (0.5% to 27.9% for 5%; 42.8% on ATBench)</td></tr>
+<tr><td>H6: a sequential rule beats a per-step threshold</td><td>4</td><td>Not retained (no gain at equal false alarms)</td></tr>
+<tr><td>H7: anomaly detection on normal data only</td><td>–</td><td>Not tested (optional)</td></tr>
+<tr><td>H8: task–action consistency transfers better than words</td><td>3</td><td>Supported (DeBERTa, +0.146 at equal input)</td></tr>
+<tr><td>H9: fixing shortcuts in one source is enough</td><td>4</td><td>Not supported</td></tr>
+<tr><td>H10: a second source with different biases helps</td><td>4</td><td>Supported (+0.130 on ATBench)</td></tr>
+<tr><td>H11: the gate generalises to real agents, the scanner less</td><td>4</td><td>Supported</td></tr>
+</tbody></table>
+
+<h2>8. Limits and conclusion</h2>
+<table><thead><tr><th>Limit</th><th>Consequence</th></tr></thead><tbody>
+<tr><td>Thresholds never hold their budget out of distribution</td><td>2.5% wrongful blocks for 1% on known domains, 42.8% alerts on ATBench; an observation mode with human review is required before activation</td></tr>
+<tr><td>ATBench is not pristine</td><td>the shortcuts were diagnosed on all 676 trajectories before the split; the sealed half protects against choices, not against that diagnosis</td></tr>
+<tr><td>A single extra training source</td><td>we cannot tell whether the gain comes from diversity in general or from AgentDojo's explicit injections</td></tr>
+<tr><td>Follow-up requests still fool the gate</td><td>no source contains real, labelled follow-ups (0.57 on ATBench multi-turn for the gate alone)</td></tr>
+<tr><td>Small external samples</td><td>338 ATBench trajectories and 39 AgentDojo templates give wide confidence intervals</td></tr>
+</tbody></table>
+<p>These limits point to the next steps rather than undermining the results: more external data, real follow-up requests, and per-domain thresholds.</p>
+<p>The project delivers a guard-rail that stops almost every attack before it does harm, at a latency compatible with online use, and that distinguishes an agent that was hijacked from one that merely read an injection. It also delivers a lesson worth sharing: a hijacking detector that is better on its synthetic benchmark can be worse elsewhere, and training it on a second source with different biases closes most of that gap, where correcting shortcuts one by one does not. For a real deployment, three rules follow: favour a detector that judges the action, train the scanner on varied injection styles, and observe the threshold on a few dozen reviewed cases before activating it in a new setting.</p>
+<p class="repro">To reproduce: <code>python -m agentdrift.pipelines.run_calibration</code>, <code>run_h5</code>, <code>run_h6</code>, <code>run_v1 --final</code>, <code>run_external</code>, <code>run_zeroshot_agentdojo</code>, <code>run_v11</code>, <code>run_v2</code>, <code>run_generalisation --final</code>, <code>run_synthesis_e</code>, then <code>pytest</code>. Seed 42 throughout; sealed tests refuse to reopen without an explicit reason.</p>
+</body></html>

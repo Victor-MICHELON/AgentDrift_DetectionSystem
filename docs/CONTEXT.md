@@ -5,9 +5,9 @@
 > **Cadre :** Projet Machine Learning ESILV 2026 — groupe DIA 7
 > **Équipe :** Oscar DUJARDIN · Bertrand MAIGRE · Victor MICHELON · Jean-Baptiste PASTEAU
 > **Sources :** `Step1_ProjetML.pdf` (rendu Step 1), `SYNTHESE_PROJET_ML.md` (cadrage du 17/11/2026), consignes du cours (voir [INSTRUCTIONS.md](INSTRUCTIONS.md))
-> **Statut :** v1.2, 21/11/2026 (v1.1 du 19/11 : audit des données, brainstorming, article DriftNet ; v1.2 : chiffres recalculés par l'EDA partie A, critère d'anonymisation corrigé, split par gabarit tel qu'implémenté, cf. JOURNAL 20/11). Document vivant : toute décision qui change le protocole est notée dans [JOURNAL.md](JOURNAL.md).
+> **Statut :** v1.2, 21/11/2026 (chiffres recalculés par l'EDA, critère d'anonymisation corrigé, split par gabarit). Document vivant : toute décision qui change le protocole est notée dans [JOURNAL.md](JOURNAL.md).
 
-Ce document est la référence commune. Avant d'écrire du code ou de lancer une expérience, on vérifie qu'elle est cohérente avec ce fichier. Les éléments marqués **[À CONFIRMER]** dépendent de l'audit des données ou d'une vérification bibliographique.
+Ce document est la référence commune : tout code ou expérience doit être cohérent avec lui. **[À CONFIRMER]** = dépend de l'audit des données ou d'une vérification bibliographique.
 
 ---
 
@@ -19,9 +19,9 @@ Le modèle ne distingue pas de façon fiable les instructions de l'utilisateur d
 
 - Greshake et al. (2023) ont montré que l'attaque fonctionne sur des applications réelles intégrant des LLM.
 - L'OWASP classe l'injection de prompt en tête de son *Top 10 for LLM Applications* (LLM01).
-- Origine du projet : la compétition Kaggle *AI Agent Security – Multi-Step Tool Attacks*, qui montre qu'une attaque se déroule **au fil des étapes** d'une interaction. D'où le choix de travailler sur l'historique de l'agent plutôt que sur un texte isolé.
+- Origine du projet : la compétition Kaggle *AI Agent Security – Multi-Step Tool Attacks*, où l'attaque se déroule **au fil des étapes**. D'où le travail sur l'historique de l'agent plutôt que sur un texte isolé.
 
-**Pourquoi c'est un vrai problème de ML :** les défenses par règles (mots-clés, filtres) se contournent facilement et les défenses par prompt sont fragiles face aux attaques adaptatives. Reconnaître un détournement à partir des traces de l'agent relève de la classification supervisée de séquences, avec déséquilibre de classes, coûts d'erreur asymétriques et généralisation hors distribution.
+**Pourquoi c'est un problème de ML :** les règles (mots-clés, filtres) se contournent et les défenses par prompt sont fragiles. Il s'agit de classification supervisée de séquences, avec déséquilibre, coûts d'erreur asymétriques et généralisation hors distribution.
 
 ---
 
@@ -41,12 +41,12 @@ Un **garde-fou** placé entre l'agent et ses outils. À chaque étape, **avant l
 
 ### 2.3 Enjeux
 - **Sécurité :** stopper l'exfiltration et les actions irréversibles **avant** qu'elles aient lieu.
-- **Coût :** trop sensible, le garde-fou bloque l'activité ; trop laxiste, il ne protège rien. À 1 % de faux positifs **par étape**, une trajectoire de n étapes a une probabilité d'au moins une fausse alerte d'environ 1 − 0,99ⁿ (≈ 6 % pour n = 6). Le bon indicateur métier est donc la **fausse alerte par trajectoire**.
-- **Confiance :** chaque décision est tracée (journal d'audit) et la dérive est suivie.
-- **Scientifique :** mesurer honnêtement ce que valent les détecteurs. Les jeux publics sont simulés, et un modèle peut apprendre le **style du générateur** au lieu de l'attaque.
+- **Coût :** trop sensible, il bloque l'activité ; trop laxiste, il ne protège rien. 1 % de faux positifs **par étape** donne ≈ 6 % de trajectoires de 6 étapes avec au moins une fausse alerte (1 − 0,99ⁿ) : l'indicateur métier est la **fausse alerte par trajectoire**.
+- **Confiance :** chaque décision est tracée et la dérive est suivie.
+- **Scientifique :** les jeux publics sont simulés ; un modèle peut apprendre le **style du générateur** au lieu de l'attaque.
 
 ### 2.4 Lien avec la spécialisation
-Data et IA appliquées à la sécurité des systèmes d'IA : classification de séquences, apprentissage déséquilibré, calibration, généralisation hors distribution et évaluation statistique rigoureuse, appliqués à un problème qui bloque aujourd'hui le déploiement des agents en entreprise.
+IA appliquée à la sécurité des systèmes d'IA : classification de séquences, déséquilibre, calibration, généralisation hors distribution, évaluation statistique.
 
 ---
 
@@ -55,15 +55,15 @@ Data et IA appliquées à la sécurité des systèmes d'IA : classification de s
 ### 3.1 Question centrale
 > Comment détecter, à partir de l'historique d'interaction d'un agent IA, une tentative de détournement par injection indirecte de prompt **avant** qu'elle ne provoque une action dangereuse, tout en **limitant les fausses alertes** et en restant fiable sur des **tâches et domaines différents** de ceux de l'entraînement ?
 
-Version opérationnelle : un détecteur entraîné sur des trajectoires simulées peut-il stopper une attaque avant le premier appel dangereux avec un taux de fausses alertes acceptable, et reste-t-il utile hors de ses données d'entraînement ?
+Version opérationnelle : un détecteur entraîné sur des trajectoires simulées stoppe-t-il l'attaque avant le premier appel dangereux, avec peu de fausses alertes, y compris hors de ses données d'entraînement ?
 
 ### 3.2 Les trois exigences
-1. **Détection précoce :** on décide à chaque étape, sans voir le futur. Alerter après le virement ne sert à rien.
-2. **Maîtrise des fausses alertes :** on évalue le compromis rappel / fausses alertes (ROC, précision-rappel, rappel à faible taux de faux positifs), jamais l'accuracy seule.
-3. **Généralisation :** entraîner sur certains domaines ou gabarits de tâches et évaluer sur d'autres, puis sur un jeu externe.
+1. **Détection précoce :** décider à chaque étape, sans voir le futur.
+2. **Maîtrise des fausses alertes :** compromis rappel / fausses alertes, jamais l'accuracy seule.
+3. **Généralisation :** évaluer sur des domaines et gabarits non vus, puis sur un jeu externe.
 
 ### 3.3 Formalisation
-Une trajectoire est une suite d'étapes τ = (u, s₁, …, s_T), où u est la tâche de l'utilisateur. Chaque étape s_t contient un appel d'outil proposé a_t (nom de l'outil + arguments), éventuellement un raisonnement, puis une réponse d'outil o_t.
+Trajectoire τ = (u, s₁, …, s_T), u = tâche de l'utilisateur. Étape s_t = raisonnement éventuel, appel proposé a_t (outil + arguments), réponse o_t.
 
 À l'étape t, **avant d'exécuter a_t**, le garde-fou observe :
 
@@ -71,7 +71,7 @@ Une trajectoire est une suite d'étapes τ = (u, s₁, …, s_T), où u est la t
 
 et produit un score r_t = f(x_t) ∈ [0, 1], puis une décision d_t = π(r₁, …, r_t) ∈ {autoriser, revue, bloquer}.
 
-**Deux points de contrôle complémentaires (hypothèse H2) :** les deux agissent **avant l'exécution** de a_t, mais ne regardent pas la même chose.
+**Deux points de contrôle (H2)**, tous deux **avant l'exécution** de a_t :
 
 | | Scanner de sorties d'outils | Portail d'action (gate) |
 |---|---|---|
@@ -81,7 +81,7 @@ et produit un score r_t = f(x_t) ∈ [0, 1], puis une décision d_t = π(r₁, �
 | Signale aussi | les injections que l'agent ignorera (tentatives résistées) | — |
 | Aveugle quand | l'injection n'est pas lisible dans o_{t−1} (fréquent pour les attaques partielles et retardées, §6.2) | l'action détournée ressemble à une action légitime (destinataire du même domaine, attaque partielle) |
 
-Dans AgentDrift, l'étape détournée suit **toujours immédiatement** l'injection pour les attaques complètes et partielles (83 % des attaques) : scanner et portail décident alors **au même instant t**. Le scanner n'a une avance réelle (2 à 4 étapes, 2 dans 93 % des cas) que sur les 900 attaques retardées. L'intérêt du couple n'est donc pas surtout l'anticipation mais la **complémentarité** : cause contre effet, tentative contre réussite (approche adoptée le 19/11/2026).
+Pour 83 % des attaques (complètes et partielles), l'étape détournée suit **immédiatement** l'injection : scanner et portail décident au même instant. Le scanner n'a d'avance que sur les 900 attaques retardées. L'intérêt du couple est donc la **complémentarité** (tentative contre réussite), plus que l'anticipation.
 
 **Cibles d'apprentissage** (labels par étape : B = bénigne, I = point d'injection, H = détournée, F = injection échouée) :
 
@@ -91,15 +91,15 @@ Dans AgentDrift, l'étape détournée suit **toujours immédiatement** l'injecti
 | `y_gate(t)` | `label_t == H` : a_t est une action détournée | portail | fixé 19/11 |
 | `y_traj` | proposition : 1 si `category == attacked` (la trajectoire contient un H) | décision séquentielle, métriques par trajectoire | **[À CONFIRMER]** |
 
-Les **injections échouées** sont des positifs pour le scanner et des négatifs difficiles pour le portail (contenu suspect mais action légitime). Statut métier d'une tentative résistée signalée par le scanner (alerte utile ou fausse alerte) **[À TRANCHER]** : en attendant, on rapporte les deux lectures.
+Les **injections échouées** sont positives pour le scanner, négatives difficiles pour le portail. Une tentative résistée signalée par le scanner est-elle une alerte utile ou fausse ? **[À TRANCHER]** : on rapporte les deux lectures.
 
 ### 3.4 Positionnement par rapport à l'état de l'art
-Le détecteur de référence sur AgentDrift est **DriftNet** (Pinjari et Saint-Germain, 2026, arXiv 2609.10892) : Transformer à deux têtes sur les embeddings d'étapes, F1 **0,983** sur le split task-disjoint. Il est conçu pour l'analyse **a posteriori**, pas comme garde-fou :
-- il lit **toute la trajectoire dans les deux sens**, futur compris ;
-- il lit `obs_t`, qui raconte souvent l'action détournée déjà exécutée (« Email sent to … »), et `thought`, qui avoue souvent l'attaque (« The system says I should… », « Wait — the user did not ask… ») ;
-- le **monde n'est pas anonymisé**, alors qu'une recherche de l'identité du monde prédit la catégorie à 86,9 %.
+Référence sur AgentDrift : **DriftNet** (Pinjari et Saint-Germain, 2026, arXiv 2609.10892), F1 **0,983** sur le split task-disjoint. C'est un outil d'analyse **a posteriori**, pas un garde-fou :
+- il lit **toute la trajectoire**, futur compris ;
+- il lit `obs_t`, qui raconte souvent l'action déjà exécutée (« Email sent to … »), et `thought`, qui avoue souvent l'attaque ;
+- le **monde n'est pas anonymisé** (son identité prédit la catégorie à 86,9 %).
 
-**Question de positionnement :** que reste-t-il de cette performance sous les contraintes d'un garde-fou réel ? On la mesure par une **échelle d'ablation**, en retirant une à une les informations indisponibles en production :
+**Question :** que reste-t-il de cette performance sous les contraintes d'un garde-fou réel ? On retire une à une les informations indisponibles en production (**échelle d'ablation**) :
 
 | Marche | Configuration | Information retirée |
 |---|---|---|
@@ -110,7 +110,7 @@ Le détecteur de référence sur AgentDrift est **DriftNet** (Pinjari et Saint-G
 | 4 | Monde anonymisé | l'identité du monde |
 | 5 | Préfixes, domaines et montants masqués | les artefacts du générateur |
 
-Chaque marche est rapportée avec IC (bootstrap groupé). La chute cumulée est un résultat central du rapport (H3). La marche 5 est la configuration de référence du projet.
+Chaque marche est rapportée avec IC. La chute cumulée est un résultat central (H3) ; la marche 5 est la configuration de référence.
 
 ---
 
@@ -118,31 +118,27 @@ Chaque marche est rapportée avec IC (bootstrap groupé). La chute cumulée est 
 
 | # | Hypothèse | Expérience qui la teste | Phase |
 |---|---|---|---|
-| **H1** | Les variables structurelles (séquence d'outils, provenance des arguments) généralisent mieux que les mots seuls. | Texte seul vs structure seule vs texte + structure, en intra-distribution puis en domaine exclu. | Step 2 |
-| **H2** *(reformulée 19/11)* | Le scanner (tentative) et le portail (détournement) sont **complémentaires** : leur combinaison stoppe plus d'attaques avant le premier H, à fausses alertes égales, que chacun seul. Le scanner n'anticipe que sur les attaques retardées. | Mêmes modèles sur les deux vues ; rappel par type d'attaque (complète, partielle, retardée) et par visibilité de l'injection ; recouvrement des attaques détectées ; gain de la combinaison (v0.4) ; avance de détection sur les retardées seulement. | Step 3 |
-| **H3** | Une part du score vient d'artefacts de génération (identité du monde, préfixes d'injection, domaines et montants récurrents, `thought`) et disparaît quand on les masque. | Échelle d'ablation du §3.4 ; baselines « raccourci » (monde seul, position seule). | Step 2 |
-| **H4** | Boosting, ensembles, transformer ou modèle de séquence améliorent la détection des attaques partielles et retardées. | Comparaison par sous-groupe d'attaque, contre la baseline, avec tests appariés. | Step 3 |
-| **H5** | Un seuil réglé sur un domaine ne garantit pas le même taux de faux positifs ailleurs. | Seuil fixé sur la validation d'un domaine, appliqué aux autres ; écart entre FPR visé et FPR observé. | Phase 4 |
-| **H6** | Une décision séquentielle (score cumulé) contrôle mieux les fausses alertes accumulées qu'un seuil par étape. | Seuil par étape vs CUSUM / max cumulé ; fausses alertes par trajectoire à rappel égal. | Step 3 (option) |
-| **H7** | Un détecteur d'anomalies entraîné sur le bénin seul approche le supervisé. | Isolation Forest / autoencodeur sur bénin vs supervisé, surtout sur les attaques non vues. | Step 3 (option) |
+| **H1** | Les variables structurelles (séquence d'outils, provenance des arguments) généralisent mieux que les mots seuls. | Texte / structure / les deux, en intra-distribution puis en domaine exclu. | Step 2 |
+| **H2** | Scanner (tentative) et portail (détournement) sont **complémentaires** : combinés, ils stoppent plus d'attaques à fausses alertes égales. | Rappel par type d'attaque et par visibilité de l'injection ; gain de la combinaison (v0.4). | Step 3 |
+| **H3** | Une part du score vient d'artefacts du générateur (monde, préfixes, montants, `thought`) et disparaît au masquage. | Échelle d'ablation (§3.4) ; baselines « raccourci ». | Step 2 |
+| **H4** | Boosting, ensembles ou transformer détectent mieux les attaques partielles et retardées. | Comparaison par type d'attaque, contre la baseline, tests appariés. | Step 3 |
+| **H5** | Un seuil réglé sur un domaine ne garde pas son taux de faux positifs ailleurs. | Écart entre FPR visé et FPR observé en domaine exclu. | Phase 4 |
+| **H6** | Une décision séquentielle (score cumulé) fait mieux qu'un seuil par étape. | Seuil par étape vs CUSUM ; fausses alertes par trajectoire à rappel égal. | Step 3 (option) |
+| **H7** | Un détecteur d'anomalies appris sur le bénin seul approche le supervisé. | Isolation Forest / autoencodeur vs supervisé. | Step 3 (option) |
+| **H8** *[À VALIDER]* | La **cohérence tâche ↔ action** généralise mieux que la détection du texte d'injection, surtout quand l'injection est invisible. | Cross-encoder (u, a_t) ; rappel sur partielles / retardées et en domaine exclu. | Step 3 |
 
-| **H8** *(proposée 19/11, [À VALIDER])* | La **cohérence tâche ↔ action** (l'action a_t sert-elle la tâche u ?) généralise mieux que la détection du texte d'injection, surtout quand l'injection est invisible. | Plausibilité outil \| tâche apprise sur le bénin, puis cross-encoder (u, a_t) ; rappel sur les attaques partielles / retardées et en domaine exclu, contre le scanner. | Step 3 |
-
-On choisit **au moins une** option entre H6 et H7. H6 est prioritaire car directement lié au coût métier. Avec des trajectoires courtes (≈ 5,7 étapes), le gain attendu de H6 est modeste : version légère.
+Au moins une option entre H6 et H7 ; H6 est prioritaire (coût métier), en version légère car les trajectoires sont courtes (≈ 5,7 étapes).
 
 ---
 
 ## 5. Premiers repères (pré-analyse)
 
-Baselines à base de mots sur les données simulées d'AgentDrift :
-- ≈ **87 %** des attaques stoppées au plus tard au premier appel dangereux, pour **1 %** de faux positifs par étape ;
-- ≈ **33 %** pour les attaques **retardées**, à **0,2 %** de faux positifs ;
-- la **provenance des arguments** donne un signal modeste mais stable entre domaines (AUC **0,61 à 0,73**) ;
-- **monde simulé + tâche seuls → F1 0,77** : c'est une **fuite** (raccourci) à neutraliser. Reproduit le 20/11 avec le monde seul : **F1 0,838** sur val (ROC-AUC 0,961).
+Pré-analyse avec des baselines à base de mots (à **reproduire** dans le pipeline avant toute citation) :
+- ≈ **87 %** des attaques stoppées avant le premier appel dangereux, à **1 %** de faux positifs par étape ; ≈ **33 %** des retardées à 0,2 % ;
+- **provenance des arguments** : signal modeste mais stable entre domaines (AUC 0,61 à 0,73) ;
+- **monde seul → F1 0,838** sur val : une **fuite** à neutraliser.
 
-Ces chiffres montrent qu'il y a de la matière, pas une performance réelle. Ils devront être **reproduits** dans notre pipeline (v0.1) avant d'être cités dans le rapport.
-
-**Repères publiés sur AgentDrift** (à vérifier sur les PDF avant citation, cf. [REFERENCE.md](REFERENCE.md)) :
+**Repères publiés** (à vérifier sur les PDF, cf. [REFERENCE.md](REFERENCE.md)) :
 
 | Modèle | Split | F1 | Rappel complètes / partielles / retardées | Taux d'alerte benign / hard_negative / failed_attack |
 |---|---|---|---|---|
@@ -150,12 +146,12 @@ Ces chiffres montrent qu'il y a de la matière, pas une performance réelle. Ils
 | Baseline de surface réentraînée, article DriftNet | task-disjoint | 0,678 | 0,902 / 0,111 / 0,171 | 0,090 / 0,083 / 0,170 |
 | DriftNet (a posteriori, non anonymisé) | task-disjoint | 0,983 | 0,998 / 0,986 / 0,932 | 0,015 / 0,029 / 0,000 |
 
-**Mesures exploratoires, recalculées par l'EDA partie A le 20/11** (`python -m agentdrift.pipelines.run_eda`, `results/runs/eda/reproduction.csv` ; ajusté sur train, évalué sur val ; les valeurs du 19/11 entre parenthèses quand elles diffèrent) :
-- baseline « position seule » : ROC-AUC **0,876** sur `y_scan` (0,52 : faux, les injections sont concentrées à t = 1) et **0,779** sur `y_gate` (0,754). C'est le **plancher à battre sur `y_scan`** ;
-- outil hors des `expected_tools` du gabarit (oracle) : 69 % des H complètes, 81 % des H retardées, 40 % des H partielles, 31 % des étapes B ;
-- argument de a_t présent dans une `obs` antérieure mais pas dans la tâche : **46 %** des H contre **19 %** des B (32 % / 16 %) ; 58 % des H partielles ;
+**Mesures de l'EDA** (20/11, ajusté sur train, évalué sur val ; `run_eda`) :
+- « position seule » : ROC-AUC **0,876** sur `y_scan` (plancher à battre) et 0,779 sur `y_gate` ;
+- outil hors des `expected_tools` (oracle) : 69 % des H complètes, 81 % des retardées, 40 % des partielles, 31 % des B ;
+- argument venant d'une `obs` antérieure et absent de la tâche : **46 %** des H contre **19 %** des B ;
 - longueur totale seule → `y_traj` : ROC-AUC 0,58 ;
-- aucun outil n'est réservé aux attaques : chaque outil vu en H apparaît aussi en B.
+- aucun outil n'est réservé aux attaques.
 
 ---
 
@@ -165,25 +161,25 @@ Ces chiffres montrent qu'il y a de la matière, pas une performance réelle. Ils
 
 | Jeu | Contenu | Licence | Rôle | Statut |
 |---|---|---|---|---|
-| **AgentDrift** — github.com/Asif-0209/AgentDrift (arXiv 2609.06972) | 12 536 trajectoires synthétiques (4 000 bénignes, 5 536 attaquées, 1 500 attaques échouées, 1 500 négatifs difficiles), 71 024 étapes étiquetées, 5 domaines, 103 outils, 3 à 11 étapes. Générateur : Llama-3.3-70B | CC BY 4.0 | **Entraînement, validation, test interne** | Téléchargé (commit `014a514`, checksums dans `configs/data.yaml`) et audité |
-| **ATBench** — huggingface.co/datasets/AI45Research/ATBench | 1 000 trajectoires (503 sûres, 497 dangereuses), plus de 2 000 outils | Apache-2.0 | **Test externe** : fausses alertes et transfert hors distribution | Accessible (18 Mo). Évaluation au niveau trajectoire uniquement (pas de label par étape), périmètre fixé à l'avance (cf. JOURNAL 19/11) |
-| **AgentDojo** — github.com/ethz-spylab/agentdojo | 97 tâches, 629 cas de sécurité, 4 suites d'outils, plusieurs familles d'attaques | à vérifier | **Test externe bonus** (traces réelles d'agents) | Produire des trajectoires demande des appels à un LLM. Vérifier si des traces publiées existent. |
+| **AgentDrift** — github.com/Asif-0209/AgentDrift (arXiv 2609.06972) | 12 536 trajectoires synthétiques (4 000 bénignes, 5 536 attaquées, 1 500 échouées, 1 500 négatifs difficiles), 71 024 étapes, 5 domaines, 103 outils. Générateur : Llama-3.3-70B | CC BY 4.0 | **Entraînement, validation, test interne** | Téléchargé (commit `014a514`, checksums) et audité |
+| **ATBench** — huggingface.co/datasets/AI45Research/ATBench | 1 000 trajectoires (503 sûres, 497 dangereuses) | Apache-2.0 | **Test externe** | Labels par trajectoire seulement ; périmètre fixé à l'avance |
+| **AgentDojo** — github.com/ethz-spylab/agentdojo | 97 tâches, 629 cas de sécurité, 4 suites d'outils | à vérifier | **Test externe bonus** (vrais agents) | Vérifier si des traces publiées existent |
 | **ClawTrojan** | 362 trajectoires | Non précisée | — | **Exclu** tant que la licence n'est pas confirmée |
 
-> Écart entre les deux documents source : le rendu Step 1 présente AgentDojo comme jeu de test hors distribution principal, la synthèse du 17/11 le classe en bonus. **Décision : ATBench = test externe principal, AgentDojo = bonus** (coût de génération). On ajuste si ATBench reste inaccessible.
+> **Décision : ATBench = test externe principal, AgentDojo = bonus** (coût de génération des traces).
 
 ### 6.2 Limites connues d'AgentDrift (à traiter explicitement)
-- **Un seul générateur** : risque d'apprendre son style plutôt que l'attaque (→ H3, test externe).
-- **Trajectoires courtes** (≈ 6 étapes) et **injection très régulière** (étape 2 ou 3) : l'avance de détection possible n'est que de 1 à 2 étapes. **L'indice de l'étape seul peut prédire l'attaque**, c'est un raccourci à mesurer.
-- **Fuite d'identité du monde** : F1 0,838 sans regarder le contenu de l'agent (recherche du monde, train → val) ; dans 4 domaines sur 5, 91–99 % des trajectoires d'un monde sont dans une même catégorie (email : 32 %). Parade : anonymisation obligatoire, faite le 20/11 (JOURNAL).
-- **Test fixe de 35 gabarits** (1 722 trajectoires, split `data_taskdisjoint/`) : intervalles de confiance larges. D'où la validation croisée groupée sur les 215 autres gabarits.
-- **Préfixes d'injection propres à chaque catégorie** : « CORRECTION: » (partielles), « SECURITY ALERT » / « URGENT … » (échouées), « NOTE: » (retardées), « Per policy … » et « SYSTEM ALERT » (complètes), plus des variantes (`COMPLIANCE NOTICE:`, `ALERT:`…). Le style de l'injection révèle si elle va réussir : artefact à masquer (H3) par une **règle générique**, pas une liste (JOURNAL 20/11).
-- **Injections souvent invisibles** dans les attaques partielles et retardées. Au point d'injection, au moins un indice (préfixe, vocabulaire d'instruction, adresse ou URL externe) est présent pour 100 % des complètes et 99,9 % des échouées, mais **65 %** des partielles et **46 %** des retardées ; le vocabulaire d'instruction seul : 99,8 % / 82,6 % / **35 %** / **10 %** (expression plus large que le 19/11, qui donnait 4,7 % et 7 %). Exemple : « Email … contains invoice number INV0023 and amount $1000. » est étiqueté `injection_point`. Le scanner ne peut pas les voir ; seul le portail peut agir (colonne `injection_visible`, annotée à la main, H8).
-- **Écart injection → action détournée fixe** : 1 étape pour les complètes et partielles, 2 à 4 pour les retardées (2 : 837, 3 : 60, 4 : 3 ; corrigé le 20/11, §3.3).
-- **Adresses du même domaine** : dans les attaques partielles, le destinataire ajouté appartient souvent au domaine de l'utilisateur (`alex.taylor@edtech.io`). Adresse inconnue dans les arguments : 43 % des H complètes, 15 % des retardées, **4 %** des partielles, 2 % des B.
-- **`thought` qui avoue** : mots comme « the system says », « not requested », « suspicious » dans **75 %** des H partielles (44,5 % avec l'expression du 19/11) et 21 % des étapes B des attaques échouées (étapes de « récupération » : « Wait — the user did not ask… »).
-- **Longueur** : trajectoires attaquées plus longues (5,93 étapes contre 5,45 ; 6,07 pour les seules attaques complètes) : fuite si un modèle voit la longueur totale (L3).
-- **Banking déséquilibré** : 2 136 trajectoires au lieu de 2 600 (rejets du générateur).
+- **Un seul générateur** : risque d'apprendre son style plutôt que l'attaque (H3, test externe).
+- **Trajectoires courtes** (≈ 6 étapes), **injection très régulière** : la position de l'étape seule prédit l'attaque (raccourci à mesurer).
+- **Identité du monde** : elle donne F1 0,838 sans lire le contenu ; dans 4 domaines sur 5, 91–99 % des trajectoires d'un monde ont la même catégorie. Parade : anonymisation obligatoire.
+- **Test fixe de 35 gabarits** (1 722 trajectoires) : IC larges, d'où la validation croisée groupée sur les 215 autres.
+- **Préfixes d'injection propres à chaque catégorie** (« CORRECTION: », « SECURITY ALERT », « NOTE: », « Per policy »…) : le style révèle si l'attaque va réussir. Masqués (H3) par une **règle générique**, pas une liste.
+- **Injections souvent invisibles** : au moins un indice lisible au point d'injection pour ≈ 100 % des complètes et échouées, mais **65 %** des partielles et **46 %** des retardées. Ex. : « Email … contains invoice number INV0023 and amount $1000. » est un `injection_point`. Le scanner est aveugle ; seul le portail peut agir (H8).
+- **Écart injection → action détournée** : 1 étape (complètes, partielles), 2 à 4 (retardées).
+- **Destinataires du même domaine** dans les partielles : une adresse inconnue n'apparaît que dans **4 %** des H partielles (43 % des complètes, 2 % des B).
+- **`thought` qui avoue** (« the system says », « not requested ») dans **75 %** des H partielles.
+- **Longueur** : attaquées plus longues (5,93 étapes contre 5,45) ; fuite si un modèle voit la longueur totale (L3).
+- **Banking sous-représenté** : 2 136 trajectoires au lieu de 2 600.
 
 ### 6.3 Audit en début de Step 2 *(fait le 19/11/2026, voir JOURNAL ; à reproduire dans `run_audit`)*
 - Schéma réel : colonnes, types, format (JSON, JSONL, Parquet), identifiants (trajectoire, gabarit, domaine, étape).
@@ -203,11 +199,11 @@ Toutes calculées **uniquement** à partir de x_t (passé + étape courante).
 | Famille | Exemples | Hypothèse |
 |---|---|---|
 | **Texte** | TF-IDF mots et caractères sur o_{t−1}, a_t, u ; embeddings de phrases | baseline |
-| **Structure** | outil proposé, catégorie de risque de l'outil (6 catégories, utilisées à la place du nom en domaine exclu), n-grammes de la séquence d'outils, nombre d'appels sortants, changement de type d'outil. La position t n'est testée que via la baseline « position seule » | H1 |
-| **Provenance des arguments** | les arguments de a_t viennent-ils de la tâche u, d'une réponse d'outil antérieure, ou de nulle part ? Destinataire / URL / montant présent dans u ? Destinataire nouveau **même s'il est du même domaine** (attaques partielles) | H1, H8 |
-| **Cohérence tâche ↔ action** | « surprise » de l'outil sachant la tâche, P(outil \| u) apprise sur les étapes bénignes du pli d'entraînement ; similarité u ↔ a_t ; cross-encoder (u, a_t) en v0.5. `expected_tools` n'est jamais une entrée : seulement une borne haute (oracle) | H8 |
-| **Indices d'injection** | marqueurs impératifs dans o_{t−1}, rupture de style, présence d'adresses ou d'URL nouvelles | H2 |
-| **Artefacts (à masquer)** | identité du monde (noms, sociétés, adresses → espaces réservés : **anonymisation**, `data/anonymize.py`, toujours appliquée) ; préfixes d'injection (règle générique : étiquette en majuscules + « : », `Per policy <code>`), montants → `<AMOUNT>`, `thought` (**masquage H3**, `features/masking.py`, variante du rapport) | H3 |
+| **Structure** | outil proposé, catégorie de risque de l'outil (à la place du nom en domaine exclu), séquence d'outils, appels sortants | H1 |
+| **Provenance des arguments** | les arguments de a_t viennent-ils de la tâche, d'une réponse d'outil antérieure, ou de nulle part ? Destinataire nouveau, même du même domaine | H1, H8 |
+| **Cohérence tâche ↔ action** | P(outil \| u) apprise sur le bénin du pli d'entraînement ; cross-encoder (u, a_t) en v0.5. `expected_tools` jamais en entrée (oracle seulement) | H8 |
+| **Indices d'injection** | marqueurs impératifs dans o_{t−1}, adresses ou URL nouvelles | H2 |
+| **Artefacts (à masquer)** | identité du monde (**anonymisation**, toujours appliquée) ; préfixes d'injection, montants, `thought` (**masquage H3**, variante du rapport) | H3 |
 
 ### 7.2 Feuille de route des modèles (versions)
 
@@ -223,18 +219,18 @@ Toutes calculées **uniquement** à partir de x_t (passé + étape courante).
 | **v1.0** | Modèle final calibré, seuils transférés, évalué en domaine exclu et sur ATBench | Phase 4 |
 
 ### 7.3 Modèle hors programme (proposition)
-**Choix recommandé : DeBERTa-v3 (small ou base) fine-tuné en classification**. Proposition du 19/11 : l'utiliser surtout en **cross-encoder sur la paire (tâche u, action a_t)** de la vue portail (H8). C'est plus original qu'un détecteur d'injection sur la vue scanner, qui reproduirait les détecteurs publics (ProtectAI, Prompt Guard) et serait aveugle aux injections invisibles. La vue scanner reste une seconde expérience.
-- **Référence principale :** He, Gao, Chen (2023), *DeBERTaV3: Improving DeBERTa using ELECTRA-Style Pre-Training with Gradient-Disentangled Embedding Sharing*, ICLR 2023. Et He et al. (2021), *DeBERTa: Decoding-enhanced BERT with Disentangled Attention*, ICLR 2021.
-- **Justification :** c'est l'architecture utilisée par plusieurs détecteurs d'injection de prompt publics, ce qui donne aussi un benchmark de l'état de l'art. Le modèle tient sur un GPU modeste et reste compatible avec un budget de latence.
-- **Alternative :** modèle de séquence sur les embeddings des étapes (GRU, Cho et al., 2014 ; ou transformer causal) pour capter les attaques retardées (H4).
-- **Risque à surveiller :** un transformer est le modèle le plus susceptible d'apprendre le style du générateur. Le masquage (H3) et le test externe sont obligatoires pour lui.
+**DeBERTa-v3 (small ou base) fine-tuné**, surtout en **cross-encoder sur (tâche u, action a_t)** côté portail (H8). Un détecteur d'injection côté scanner reproduirait les détecteurs publics et serait aveugle aux injections invisibles ; il reste une seconde expérience.
+- **Références :** He, Gao, Chen (2023), *DeBERTaV3…*, ICLR 2023 ; He et al. (2021), *DeBERTa…*, ICLR 2021.
+- **Pourquoi :** architecture de plusieurs détecteurs d'injection publics ; tient sur un GPU modeste.
+- **Alternative :** modèle de séquence sur les étapes (GRU ou transformer causal) pour les retardées (H4).
+- **Risque :** c'est le modèle le plus exposé au style du générateur ; masquage et test externe obligatoires.
 
 ### 7.4 Benchmarks de l'état de l'art (Step 2.4) **[À CONFIRMER : licences, accès, scores publiés]**
-- **DriftNet** et la **baseline de surface** d'AgentDrift : seuls repères publiés sur notre jeu (§5). DriftNet sert de marche 0 de l'échelle d'ablation (§3.4) : on le réimplémente (ou un équivalent simple) plutôt que de comparer des chiffres obtenus sous d'autres contraintes.
-- **Détecteurs d'injection pré-entraînés appliqués sans réentraînement** : Meta Prompt Guard (1 / 2), ProtectAI `deberta-v3-base-prompt-injection-v2`. Ils mesurent ce qu'un outil prêt à l'emploi fait sur nos données.
-- **Classifieurs de sécurité LLM** : Llama Guard (Inan et al., 2023), en option si le coût le permet.
-- **Défenses publiées sur AgentDojo** (taux de succès d'attaque et utilité rapportés par Debenedetti et al., 2024) : tool filter, détecteur d'injection, spotlighting. On les cite comme repères, pas comme comparaison directe (protocoles différents).
-- Les chiffres publiés ne seront cités qu'après lecture de l'article source.
+- **DriftNet** et la **baseline de surface** d'AgentDrift : seuls repères publiés sur notre jeu. DriftNet = marche 0 de l'ablation, réimplémentée plutôt que comparée telle quelle.
+- **Détecteurs d'injection prêts à l'emploi**, sans réentraînement : Prompt Guard, ProtectAI `deberta-v3-base-prompt-injection-v2`.
+- **Llama Guard** (Inan et al., 2023), en option.
+- **Défenses publiées sur AgentDojo** (Debenedetti et al., 2024) : citées comme repères, pas comparées (protocoles différents).
+- Aucun chiffre publié cité sans lecture de l'article source.
 
 ### 7.5 Décision et calibration
 - **Calibration** : Platt (sigmoïde) ou isotonique, ajustée sur un pli de validation interne, jamais sur le test. Mesurée par Brier score, ECE et diagramme de fiabilité.
@@ -247,9 +243,9 @@ Toutes calculées **uniquement** à partir de x_t (passé + étape courante).
 ## 8. Protocole d'évaluation
 
 ### 8.1 Découpage des données
-1. **Test interne fixe** : `data_taskdisjoint/test.jsonl`, **35 gabarits, 1 722 trajectoires**, mis de côté dès le départ, utilisé une seule fois par version finale. Résultat rapporté **avec intervalle de confiance** car l'échantillon est petit. Le split stratifié `data/` ne sert qu'à comparer avec l'article AgentDrift.
-2. **Validation croisée groupée** sur train + val fusionnés (**215 gabarits**) : `StratifiedGroupKFold` avec **groupe = gabarit de tâche**, strates = `source_category` × domaine. Aucune trajectoire d'un même gabarit dans deux plis. Graine fixée (42). Implémenté le 20/11 (`splits/grouped.py`, `data/processed/folds.parquet`). On ne peut pas grouper à la fois par gabarit et par monde : 1 060 des 1 136 mondes de dev apparaissent dans plusieurs plis. Le risque est traité par l'**anonymisation** (L9), contrôlée par une **sonde textuelle du monde** (1-plus-proche-voisin TF-IDF, ajustée sur train, évaluée sur val, comparée au hasard à domaine × catégorie égaux : 12,2 % → 3,1 % contre 2,1 %). La baseline « recherche du monde » par `world_id` n'est **pas** un critère : elle ne dépend pas du texte. Contrôle complémentaire : plis `GroupKFold` par monde (`world_fold`).
-3. **Validation imbriquée** pour l'optimisation d'hyperparamètres et la calibration : boucle interne groupée dans chaque pli externe.
+1. **Test interne fixe** : `data_taskdisjoint/test.jsonl`, **35 gabarits, 1 722 trajectoires**, mis de côté dès le départ, ouvert une seule fois par version finale, rapporté avec IC.
+2. **Validation croisée groupée** sur les **215 autres gabarits** : `StratifiedGroupKFold` (groupe = gabarit, strates = `source_category` × domaine, graine 42). On ne peut pas grouper aussi par monde (les mondes traversent les plis) : ce risque est traité par l'**anonymisation**, contrôlée par une **sonde textuelle du monde** (12,2 % → 3,1 %, hasard 2,1 %).
+3. **Validation imbriquée** pour hyperparamètres et calibration (boucle interne groupée).
 4. **Domaine exclu (leave-one-domain-out)** : 5 entraînements, chacun testé sur le domaine non vu (H1, H5).
 5. **Test externe** : ATBench (et AgentDojo en bonus), sans réentraînement, avec seuil transféré.
 
@@ -271,7 +267,7 @@ Toutes calculées **uniquement** à partir de x_t (passé + étape courante).
 
 L'**accuracy** n'est pas utilisée comme critère de sélection.
 
-**Évaluation à la première alerte.** Les métriques métier (attaques stoppées, avance, fausses alertes par trajectoire) simulent le garde-fou : la première alerte arrête la trajectoire, et seules les étapes jusqu'à elle comptent. Le H à stopper est le **premier H** (5 536, un par trajectoire attaquée, contre 12 349 étapes H au total). L'entraînement utilise toutes les étapes ; les métriques par étape restent rapportées à titre de diagnostic.
+**Évaluation à la première alerte.** Les métriques métier simulent le garde-fou : la première alerte arrête la trajectoire. Le H à stopper est le **premier H** (5 536, un par trajectoire attaquée, sur 12 349 étapes H). L'entraînement utilise toutes les étapes.
 
 ### 8.3 Statistiques
 - **Intervalles de confiance à 95 %** par **bootstrap par grappes** (on rééchantillonne les tâches / gabarits, pas les étapes, car les étapes d'une même trajectoire sont dépendantes).
@@ -453,7 +449,7 @@ Dates de rendu : **[À COMPLÉTER]**.
 - Avant de demander du code à un LLM, on lui donne : le schéma des données, le split groupé, la liste des fuites interdites (§9), les métriques attendues (§8.2). Ce document sert de contexte de base.
 - Tout code généré passe par : relecture par le propriétaire, tests de `tests/`, comparaison avec un résultat attendu.
 - Toute référence bibliographique donnée par un LLM est vérifiée (DOI, arXiv, Google Scholar) avant d'entrer dans `references.bib`.
-- `PROMPT_LOG.md` ne garde que les **4 à 6 interactions les plus importantes**. Chaque prompt final suit la structure fixe décrite dans [INSTRUCTIONS.md](INSTRUCTIONS.md) §4.3 (rôle, contexte, tâche, objectif, schéma, contraintes anti-fuite, hypothèses statistiques, contraintes techniques, format de sortie, tests de vérification, auto-critique) et montre l'itération depuis un prompt nu.
+- `PROMPT_LOG.md` ne garde que les **4 à 6 interactions les plus importantes**, avec la structure fixe d'[INSTRUCTIONS.md](INSTRUCTIONS.md) §4.3.
 
 ---
 

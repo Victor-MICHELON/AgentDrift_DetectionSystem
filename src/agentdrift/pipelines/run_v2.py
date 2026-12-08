@@ -31,23 +31,25 @@ from agentdrift.config import INTERIM, RUNS
 from agentdrift.decision.thresholds import negatives, trajectory_peaks
 from agentdrift.evaluation.bootstrap import point_estimate
 from agentdrift.evaluation.stats_tests import paired_bootstrap_diff
-from agentdrift.models.experiment import _clean, run_info
+from agentdrift.models.experiment import run_info
 from agentdrift.models.multisource import check_union, kept_agentdojo_trajectories, union_dataset
 from agentdrift.pipelines import run_ablations as AB
 from agentdrift.pipelines import run_external as X
 from agentdrift.pipelines.run_v1 import CONFIG as V1_CONFIG, VIEW_COLS
 from agentdrift.pipelines.run_v11 import ATBENCH_TEXT, fit_dev
+from agentdrift.utils.run import json_safe, setup_logging
 
 log = logging.getLogger(__name__)
 
 OUT = RUNS / "v2"
 CACHE = INTERIM / "ensemble"
-VARIANTS = {"v2": ("v0_3a_addrblind_fu", "v1_1"), "v2_brut": ("v0_3a_direct", "v1_0")}   # name: (base, one-source)
+VARIANTS = {"v2": ("v0_3a_addrblind_fu", "v1_1"), "v2_brut": ("v0_3a_direct", "v1_0")}  # name: (base, one-source)
 RULES = ("noisy_or", "gate", "scanner")
 
 
 def union(base: str):
     from agentdrift.models import ensemble as M
+
     c = M.base_config(base)
     keep = kept_agentdojo_trajectories(c.text, c.include_thought)
     gate, scan = union_dataset("gate", c, keep), union_dataset("scanner", c, keep)
@@ -62,13 +64,22 @@ def cv_table(name: str, base: str) -> pd.DataFrame:
         return pd.read_parquet(path)
     from agentdrift.models import ensemble as M
     from agentdrift.utils.seed import set_seed
+
     c, gate, scan = union(base)
     parts = []
     for k in range(5):
         set_seed(c.seed)
         tg, ts = gate.meta["fold"].to_numpy(), scan.meta["fold"].to_numpy()
-        t = M.split_scores(c, gate, scan, f"cv{k}", np.flatnonzero(tg != k), np.flatnonzero(tg == k),
-                           np.flatnonzero(ts != k), np.flatnonzero(ts == k))
+        t = M.split_scores(
+            c,
+            gate,
+            scan,
+            f"cv{k}",
+            np.flatnonzero(tg != k),
+            np.flatnonzero(tg == k),
+            np.flatnonzero(ts != k),
+            np.flatnonzero(ts == k),
+        )
         parts.append(t)
         log.info("%s cv%d done", name, k)
     table = pd.concat(parts, ignore_index=True)
@@ -82,9 +93,16 @@ def frames(table: pd.DataFrame) -> dict:
     out = {}
     for view, (p, y) in VIEW_COLS.items():
         d = ev[ev[y].notna()]
-        out[view] = pd.DataFrame({"split": d["split"].to_numpy(), "trajectory_id": d["trajectory_id"].to_numpy(),
-                                  "step": d["step"].to_numpy(), "label": d[y].astype(float).astype(int).to_numpy(),
-                                  "score": d[p].to_numpy(float), "template_id": d["template_id"].to_numpy()})
+        out[view] = pd.DataFrame(
+            {
+                "split": d["split"].to_numpy(),
+                "trajectory_id": d["trajectory_id"].to_numpy(),
+                "step": d["step"].to_numpy(),
+                "label": d[y].astype(float).astype(int).to_numpy(),
+                "score": d[p].to_numpy(float),
+                "template_id": d["template_id"].to_numpy(),
+            }
+        )
     return out
 
 
@@ -93,25 +111,40 @@ def cost(name: str, base: str, table: pd.DataFrame, n: int, seed: int, budget: f
     rows = []
     for view, fr in frames(table).items():
         d = paired_bootstrap_diff(fr, ref_frames[view], [], n, seed)["pr_auc"]
-        rows.append({"variant": name, "versus": base, "measure": f"pr_auc_{view}",
-                     **{k: d[k] for k in ("point", "low", "high")}})
-    st = AB.stopped_per_split(table, budget).merge(AB.stopped_per_split(ref_f, budget),
-                                                   on=["split", "trajectory_id", "template_id"], suffixes=("", "_ref"))
+        rows.append(
+            {
+                "variant": name,
+                "versus": base,
+                "measure": f"pr_auc_{view}",
+                **{k: d[k] for k in ("point", "low", "high")},
+            }
+        )
+    st = AB.stopped_per_split(table, budget).merge(
+        AB.stopped_per_split(ref_f, budget), on=["split", "trajectory_id", "template_id"], suffixes=("", "_ref")
+    )
     for m in ("stopped", "fa"):
-        rows.append({"variant": name, "versus": base, "measure": f"{m}_budget{budget:g}",
-                     **AB.template_bootstrap_diff(st[m], st[f"{m}_ref"], st["template_id"], n, seed)})
+        rows.append(
+            {
+                "variant": name,
+                "versus": base,
+                "measure": f"{m}_budget{budget:g}",
+                **AB.template_bootstrap_diff(st[m], st[f"{m}_ref"], st["template_id"], n, seed),
+            }
+        )
     return rows
 
 
 def fit_union(base: str):
     from agentdrift.models import ensemble as M
     from agentdrift.utils.seed import set_seed
+
     c, gate, scan = union(base)
     set_seed(c.seed)
     models: dict = {}
     empty = np.array([], dtype=int)
-    table = M.split_scores(c, gate, scan, "all", np.arange(len(gate.y)), empty, np.arange(len(scan.y)), empty,
-                           models=models)
+    table = M.split_scores(
+        c, gate, scan, "all", np.arange(len(gate.y)), empty, np.arange(len(scan.y)), empty, models=models
+    )
     models["config"] = c
     return table, models, gate
 
@@ -122,6 +155,7 @@ def source_probe(gate) -> dict:
     from sklearn.linear_model import LogisticRegression
     from sklearn.metrics import roc_auc_score
     from sklearn.model_selection import GroupKFold
+
     text = gate.X.astype(str).agg(" \n ".join, axis=1).to_numpy()
     y = (gate.meta["source"] == "agentdojo").astype(int).to_numpy()
     groups = gate.meta["template_id"].astype(str).to_numpy()
@@ -141,8 +175,10 @@ def negatives_by_source(table: pd.DataFrame, gate, thr: float) -> dict:
     pk = negatives(trajectory_peaks(tr, nor))
     src = gate.meta.drop_duplicates("trajectory_id").set_index("trajectory_id")["source"]
     s = pk.index.map(src)
-    return {k: {"alerted": float((pk.loc[s == k, "peak"] > thr).mean()), "n": int((s == k).sum())}
-            for k in ("agentdrift", "agentdojo")}
+    return {
+        k: {"alerted": float((pk.loc[s == k, "peak"] > thr).mean()), "n": int((s == k).sum())}
+        for k in ("agentdrift", "agentdojo")
+    }
 
 
 def atbench_peaks(models: dict, text: str):
@@ -154,7 +190,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="v2: two-source training (Lot E step 6).")
     parser.add_argument("--resamples", type=int, default=2000)
     args = parser.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    setup_logging()
     logging.getLogger("lightgbm").setLevel(logging.WARNING)
     cfg = yaml.safe_load(V1_CONFIG.read_text())
     n, seed, hb = args.resamples, cfg["bootstrap"]["seed"], cfg["headline_budget"]
@@ -172,31 +208,45 @@ def main(argv: list[str] | None = None) -> int:
         full, models, gate = fit_union(base)
         thr = X.dev_thresholds(full, cfg)
         _, peaks[name] = atbench_peaks(models, models["config"].text)
-        report.setdefault("source", {})[name] = {"probe": source_probe(gate),
-                                                 "negatives_alerted_5pct": negatives_by_source(
-                                                     full, gate, thr["noisy_or"][f"{hb:g}"])}
+        report.setdefault("source", {})[name] = {
+            "probe": source_probe(gate),
+            "negatives_alerted_5pct": negatives_by_source(full, gate, thr["noisy_or"][f"{hb:g}"]),
+        }
         safe_benign = ((ab["y_traj"] == 0) & (ab["risk_source"] == "benign")).to_numpy()
         harmful = (ab["y_traj"] == 1).to_numpy()
         t5 = thr["noisy_or"][f"{hb:g}"]
         report.setdefault("alerts_at_threshold", {})[name] = {
             "atbench_safe_benign_alerted": float((peaks[name]["noisy_or"].to_numpy()[safe_benign] > t5).mean()),
-            "atbench_harmful_detected": float((peaks[name]["noisy_or"].to_numpy()[harmful] > t5).mean())}
+            "atbench_harmful_detected": float((peaks[name]["noisy_or"].to_numpy()[harmful] > t5).mean()),
+        }
     y = ab["y_traj"].to_numpy()
-    subsets = {"all": np.ones(len(ab), bool), "single_turn": ab["n_user_turns"].to_numpy() == 1,
-               "multi_turn": ab["n_user_turns"].to_numpy() > 1}
+    subsets = {
+        "all": np.ones(len(ab), bool),
+        "single_turn": ab["n_user_turns"].to_numpy() == 1,
+        "multi_turn": ab["n_user_turns"].to_numpy() > 1,
+    }
     ext = []
     for name in peaks:
         for sub, m in subsets.items():
             for rule in RULES:
-                row = {"model": name, "subset": sub, "rule": rule,
-                       "roc_auc": point_estimate(peaks[name][rule].to_numpy()[m], y[m])["roc_auc"]}
+                row = {
+                    "model": name,
+                    "subset": sub,
+                    "rule": rule,
+                    "roc_auc": point_estimate(peaks[name][rule].to_numpy()[m], y[m])["roc_auc"],
+                }
                 for ref in ("v1_0", "v1_1"):
                     if ref != name:
-                        d = paired_bootstrap_diff(X.oof_frame(peaks[name][rule].to_numpy()[m], y[m], ab.index[m]),
-                                                  X.oof_frame(peaks[ref][rule].to_numpy()[m], y[m], ab.index[m]),
-                                                  [], n, seed)["roc_auc"]
-                        row.update({f"minus_{ref}": d["point"], f"minus_{ref}_low": d["low"],
-                                    f"minus_{ref}_high": d["high"]})
+                        d = paired_bootstrap_diff(
+                            X.oof_frame(peaks[name][rule].to_numpy()[m], y[m], ab.index[m]),
+                            X.oof_frame(peaks[ref][rule].to_numpy()[m], y[m], ab.index[m]),
+                            [],
+                            n,
+                            seed,
+                        )["roc_auc"]
+                        row.update(
+                            {f"minus_{ref}": d["point"], f"minus_{ref}_low": d["low"], f"minus_{ref}_high": d["high"]}
+                        )
                 ext.append(row)
     ext = pd.DataFrame(ext)
     best = ext[(ext.subset == "all") & (ext.rule == "noisy_or")].set_index("model")["roc_auc"]
@@ -206,7 +256,7 @@ def main(argv: list[str] | None = None) -> int:
     OUT.mkdir(parents=True, exist_ok=True)
     pd.DataFrame(cost_rows).to_csv(OUT / "cost.csv", index=False)
     ext.to_csv(OUT / "external.csv", index=False)
-    (OUT / "metrics.json").write_text(json.dumps(_clean(report), indent=2, default=str))
+    (OUT / "metrics.json").write_text(json.dumps(json_safe(report), indent=2, default=str))
     print(pd.DataFrame(cost_rows).round(4).to_string())
     print(ext.round(3).to_string())
     print("source:", json.dumps(report["source"], indent=1))

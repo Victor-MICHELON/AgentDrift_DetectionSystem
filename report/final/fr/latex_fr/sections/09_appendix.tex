@@ -1,0 +1,63 @@
+\appendix
+
+\section{Reproduire les résultats}
+\label{app:repro}
+
+Python 3.12, \texttt{pip install -r requirements.txt} (toutes les versions épinglées), puis \texttt{pip install -e .}.
+Chaque étape est déterministe avec la graine 42, sauf DeBERTa sur Apple MPS, qui n'est pas exact au bit près. Chaque
+commande écrit sa configuration, sa graine, le hash du commit et ses métriques dans \texttt{results/runs/}.
+
+\begin{table}[ht]
+\centering
+\small
+\begin{tabular}{p{0.33\linewidth}p{0.6\linewidth}}
+\toprule
+Résultat & Commande (\texttt{python -m agentdrift.\ldots}) \\
+\midrule
+Données, sommes de contrôle, tables, anonymisation, plis & \texttt{data.download -{}-atbench} ; \texttt{data.load} ; \texttt{data.anonymize} ; \texttt{splits.grouped} \\
+Exploration (section~\ref{sec:data}) & \texttt{pipelines.run\_eda} ; notebooks \texttt{01}--\texttt{03} \\
+Vues des deux points de contrôle & \texttt{pipelines.build\_views [-{}-raw] [-{}-include-test]} \\
+v0.0, v0.1 & \texttt{pipelines.run\_baseline} ; étude : \texttt{pipelines.run\_v01\_study} \\
+H1, v0.2, H3 & \texttt{pipelines.run\_h1} ; \texttt{pipelines.run\_automl} ; \texttt{pipelines.run\_h3} \\
+Détecteurs publics, v0.3, v0.4, v0.5 & \texttt{pipelines.run\_sota} ; \texttt{run\_boosting} ; \texttt{run\_ensemble} ; \texttt{run\_transformer} \\
+Synthèse v0.0--v0.5 avec Holm & \texttt{pipelines.run\_synthesis\_c} \\
+Tables de scores, calibration, H5, H6 & \texttt{pipelines.run\_scores} ; \texttt{run\_calibration} ; \texttt{run\_h5} ; \texttt{run\_h6} \\
+v1.0 sur le test fixe (ouvert une fois) & \texttt{pipelines.run\_v1 -{}-final} (refuse une réouverture sans raison journalisée) \\
+ATBench & \texttt{pipelines.build\_views -{}-atbench-only} ; \texttt{pipelines.run\_external} \\
+AgentDojo, H11, ablations, v1.1, v2 & \texttt{data.agentdojo} ; \texttt{pipelines.run\_zeroshot\_agentdojo} ; \texttt{run\_ablations} ; \texttt{run\_v11} ; \texttt{run\_v2} \\
+Évaluation scellée, tableau~\ref{tab:lot-e} & \texttt{pipelines.run\_generalisation -{}-final} ; \texttt{run\_synthesis\_e} \\
+Tests de fuite et de métriques & \texttt{pytest} (464 tests) \\
+\bottomrule
+\end{tabular}
+\caption{Une commande par résultat. Liste complète avec les durées dans le README du dépôt.}
+\end{table}
+
+\section{Gouvernance IA : défauts repérés dans la logique générée par l'IA}
+\label{app:governance}
+
+Le tableau~\ref{tab:audit} résume les erreurs substantielles de l'assistant IA que nous avons détectées et corrigées.
+Chacune est documentée dans \texttt{ai\_governance/AI\_AUDIT.md} avec la sortie fautive, sa cause racine, le
+correctif, la preuve avant/après et le test qui la garde désormais. Les prompts des interactions à plus fort enjeu
+sont dans \texttt{ai\_governance/PROMPT\_LOG.md}, et la répartition des modules dans
+\texttt{ai\_governance/CONTRIBUTIONS.md}.
+
+\begin{table}[ht]
+\centering
+\small
+\begin{tabular}{p{0.04\linewidth}p{0.39\linewidth}p{0.40\linewidth}p{0.06\linewidth}}
+\toprule
+ & Défaut & Preuve du correctif & Resp. \\
+\midrule
+A1 & Anonymisation jugée par une baseline de recherche du monde qui lit une colonne de métadonnées que l'anonymisation ne change jamais & trois critères à la place ; sonde textuelle 12,2\,\% $\to$ 3,1\,\% (hasard 2,1\,\%) & VM \\
+A2 & Niveau de hasard de cette sonde ignorant le couplage monde--catégorie & référence 0,74\,\% $\to$ 2,07\,\% ; « quatre fois le hasard » devient 1,5 & VM \\
+A5 & ROC-AUC hors pli regroupée entre modèles de plis différents & modèle constant 0,406 $\to$ 0,500 ; moyenne des métriques par pli & BM \\
+A6 & PyTorch importé à chaque exécution, en conflit avec l'environnement OpenMP de LightGBM (plantage silencieux) & torch jamais importé par le harnais ; test d'isolation & JBP \\
+A7 & Règle séquentielle comparée à des points de fonctionnement différents & lecture à fausses alertes égales : aucun gain ; v0.6 garde le seuil par étape & OD \\
+A8 & Détecteur « injection vue » aveugle aux réponses d'outils encapsulées en YAML & tentatives résistées 7\,951 $\to$ 10\,782 ; corrigé avant tout score de modèle & VM \\
+\bottomrule
+\end{tabular}
+\caption{Erreurs substantielles de l'IA repérées pendant le projet (toutes majeures : elles ont biaisé ou auraient
+biaisé les résultats). Resp. : l'étudiant responsable de la partie du rapport concernée (BM : Bertrand Maigre,
+JBP : Jean-Baptiste Pasteau, OD : Oscar Dujardin, VM : Victor Michelon), comme dans CONTRIBUTIONS.md.}
+\label{tab:audit}
+\end{table}

@@ -34,19 +34,21 @@ mlruns/
 wandb/
 hf_cache/
 
-# LaTeX build files (the final PDF is committed in report/)
-report/latex/*.aux
-report/latex/*.bbl
-report/latex/*.blg
-report/latex/*.log
-report/latex/*.out
-report/latex/*.toc
-report/latex/*.fls
-report/latex/*.fdb_latexmk
-report/latex/*.synctex.gz
-report/latex/main.pdf
+# LaTeX build files (the compiled main.pdf of report/final/ is committed)
+*.aux
+*.bbl
+*.blg
+*.out
+*.toc
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+report/**/*.log
 
 # OS / IDE
 .DS_Store
 .vscode/
 .idea/
+
+# Office lock files
+~$*

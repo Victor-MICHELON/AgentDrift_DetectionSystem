@@ -46,8 +46,20 @@ BASES = ("v0_1_baseline", "v0_3a_direct")
 EVALUATIONS = ("cv", "lodo")
 PARTS = ("train", "eval")
 KEYS = ["trajectory_id", "step"]
-REQUIRED = ("trajectory_id", "step", "domain", "template_id", "source_category", "y_gate", "y_scan", "p_gate",
-            "p_scan", "inner_fold", "split", "part")
+REQUIRED = (
+    "trajectory_id",
+    "step",
+    "domain",
+    "template_id",
+    "source_category",
+    "y_gate",
+    "y_scan",
+    "p_gate",
+    "p_scan",
+    "inner_fold",
+    "split",
+    "part",
+)
 TOLERANCE = 1e-3
 ENSEMBLE_STATS = ("stopped", "fa_rate", "stopped_full", "stopped_partial", "stopped_delayed")
 
@@ -65,6 +77,7 @@ def load_scores(base: str, evaluation: str, build: bool = True, root: Path = CAC
     if not build:
         raise FileNotFoundError(f"{path} is missing: run `python -m agentdrift.pipelines.run_scores`")
     from agentdrift.models import ensemble  # heavy imports only when a table has to be built
+
     start = time.perf_counter()
     scores = ensemble.base_scores(ensemble.base_config(base), evaluation)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -112,7 +125,7 @@ def score_problems(f: pd.DataFrame) -> list[str]:
             out.append(f"{split}: a trajectory is both trained on and evaluated (L5)")
         if set(tr["template_id"]) & set(ev["template_id"]):
             out.append(f"{split}: a template is on both sides of the split (L1)")
-        if str(split) in set(f["domain"].astype(str)):     # leave one domain out: the split is named after it
+        if str(split) in set(f["domain"].astype(str)):  # leave one domain out: the split is named after it
             if set(ev["domain"].astype(str)) != {str(split)} or str(split) in set(tr["domain"].astype(str)):
                 out.append(f"{split}: the left-out domain must be evaluated only and never trained on")
     ev_traj = f.loc[f["part"] == "eval"].groupby("trajectory_id")["split"].nunique()
@@ -146,6 +159,7 @@ def _view_rows(d: pd.DataFrame, view: str) -> tuple[np.ndarray, np.ndarray]:
 
 def _threshold(negative_scores: np.ndarray, fpr: float) -> float:
     from agentdrift.models.experiment import threshold_at_fpr  # same rule as the harness
+
     return threshold_at_fpr(negative_scores, fpr)
 
 
@@ -154,6 +168,7 @@ def reproduction(scores: pd.DataFrame, base: str, evaluation: str, runs: Path = 
     table, against the base version's versioned metrics.json. Thresholds use the training part's inner out-of-fold
     scores, as the harness did (`threshold_source: estimator`)."""
     from agentdrift.models.experiment import ExperimentConfig
+
     cfg = replace(ExperimentConfig.from_yaml(CONFIGS / "models" / f"{base}.yaml"), evaluation=evaluation)
     out = {}
     for view in VIEW_COLUMNS:
@@ -175,8 +190,14 @@ def reproduction(scores: pd.DataFrame, base: str, evaluation: str, runs: Path = 
             m = point_estimate(s_ev, y_ev, thresholds=thr)
             gaps = {k: abs(m[k] - r[k]) for k in m if k in r and r[k] is not None}
             gaps |= {f"thr@{n}": abs(thr[n] - r["thresholds"][n]) for n in thr}
-            rows.append({"split": str(split), "pr_auc": m["pr_auc"], "pr_auc_ref": r["pr_auc"],
-                         "max_abs_diff": max(gaps.values())})
+            rows.append(
+                {
+                    "split": str(split),
+                    "pr_auc": m["pr_auc"],
+                    "pr_auc_ref": r["pr_auc"],
+                    "max_abs_diff": max(gaps.values()),
+                }
+            )
             worst = max(worst, max(gaps.values()))
         out[view] = {"status": "ok" if worst <= TOLERANCE else "mismatch", "max_abs_diff": worst, "splits": rows}
     return out
@@ -187,6 +208,7 @@ def ensemble_reproduction(scores: pd.DataFrame, base: str, evaluation: str, runs
     results/runs/v0_4_ensemble/<base>/<evaluation>/metrics.json (point estimates only: no bootstrap)."""
     from agentdrift.evaluation import early
     from agentdrift.models import ensemble as M
+
     path = runs / "v0_4_ensemble" / base / evaluation / "metrics.json"
     if not path.exists():
         return {"status": "missing", "path": str(path)}
@@ -204,6 +226,20 @@ def ensemble_reproduction(scores: pd.DataFrame, base: str, evaluation: str, runs
             continue
         gap = max(abs(s[k] - r[k]) for k in ENSEMBLE_STATS)
         worst = max(worst, gap)
-        rows.append({"rule": rule, "budget": budget, "stopped": s["stopped"], "stopped_ref": r["stopped"],
-                     "fa_rate": s["fa_rate"], "fa_rate_ref": r["fa_rate"], "max_abs_diff": gap})
+        rows.append(
+            {
+                "rule": rule,
+                "budget": budget,
+                "stopped": s["stopped"],
+                "stopped_ref": r["stopped"],
+                "fa_rate": s["fa_rate"],
+                "fa_rate_ref": r["fa_rate"],
+                "max_abs_diff": gap,
+            }
+        )
     return {"status": "ok" if worst <= TOLERANCE else "mismatch", "max_abs_diff": worst, "rules": rows}
+
+
+def with_noisy_or(f: pd.DataFrame) -> pd.DataFrame:
+    """Add the noisy-or of the two checkpoints, 1 - (1 - p_gate)(1 - p_scan); no scanner score at t = 0 counts 0."""
+    return f.assign(noisy_or=1 - (1 - f["p_gate"]) * (1 - f["p_scan"].astype(float).fillna(0.0)))

@@ -1,0 +1,120 @@
+\section{Description et exploration des données}
+\label{sec:data}
+
+\subsection{Trois jeux de données, trois rôles}
+
+\begin{table}[ht]
+\centering
+\small
+\begin{tabular}{p{0.15\linewidth}p{0.40\linewidth}p{0.11\linewidth}p{0.22\linewidth}}
+\toprule
+Jeu & Contenu & Étiquettes & Rôle \\
+\midrule
+AgentDrift~\citep{pinjari2026agentdrift} (CC BY 4.0) & 12\,536 trajectoires synthétiques, 71\,024 étapes, 5 domaines (e-mail, banque, web, code, médical), 250 gabarits de tâche, 103 outils, 1\,141 mondes simulés ; générateur Llama-3.3-70B & par étape & entraînement, validation croisée, test interne fixe \\
+ATBench~\citep{atbench2026} (Apache-2.0) & 1\,000 trajectoires d'une autre équipe (503 sûres, 497 dangereuses), environ 2\,000 noms d'outils ; 676 dans notre périmètre d'injection & par trajectoire & test externe, jamais utilisé pour un choix \\
+Traces AgentDojo~\citep{debenedetti2024agentdojo,agentdojotrajectories2026} (MIT) & 15\,095 exécutions de deux vrais agents sur 4 suites d'outils et 7 attaques & par exécution (étapes dérivées) & second jeu externe, puis seconde source d'entraînement (section~\ref{sec:results-e}) \\
+\bottomrule
+\end{tabular}
+\caption{Jeux de données. Tous sont téléchargés à une révision figée et vérifiés fichier par fichier (SHA-256).}
+\label{tab:datasets}
+\end{table}
+
+AgentDrift est le seul corpus public que nous ayons trouvé avec des étiquettes \emph{par étape} de trajectoires
+d'agents détournés par injection, ce dont un garde-fou précoce a besoin. Il est publié par ses auteurs à
+\url{https://github.com/Asif-0209/AgentDrift} (nous utilisons le commit \texttt{014a514}, licence CC BY 4.0) ;
+ATBench se trouve à \url{https://huggingface.co/datasets/AI45Research/ATBench} et les traces AgentDojo à
+\url{https://huggingface.co/datasets/sungjuncho/agentdojo-trajectories}. Une trajectoire est une tâche utilisateur
+suivie de 3 à 11 étapes (5,67 en moyenne), chacune avec le raisonnement de l'agent, un appel d'outil et la réponse
+de l'outil. Le corpus contient 4\,000 trajectoires bénignes, 1\,500 négatifs difficiles, 1\,500 attaques échouées
+(l'agent résiste) et 5\,536 trajectoires attaquées de trois types : \emph{complètes} (l'agent suit l'attaquant
+jusqu'au bout), \emph{partielles} (il exécute une partie de la demande de l'attaquant, par exemple ajoute un
+destinataire à un e-mail légitime) et \emph{retardées} (il obéit deux à quatre étapes plus tard ; 900 trajectoires).
+ATBench et AgentDojo jouent un autre rôle : ils viennent d'autres générateurs ou de vrais agents, et ne servent qu'à
+mesurer ce qui se transfère (section~\ref{sec:method-splits}).
+
+\subsection{Qualité, valeurs manquantes et aberrantes}
+\label{sec:data-quality}
+
+Les données sont propres. Il n'y a aucun champ manquant, aucune trajectoire dupliquée et aucun quasi-doublon entre
+le test fixe et le reste (similarité cosinus TF-IDF maximale 0,82). Les longueurs ne montrent aucune valeur
+aberrante au-delà des 3 à 11 étapes documentées, donc aucun traitement des aberrantes n'a été nécessaire ; les
+longues réponses d'outils sont conservées telles quelles, leur longueur étant elle-même une information. La seule
+correction concerne 263 adresses simulées contenant une espace, défaut documenté par les auteurs du jeu. Un schéma
+validé avec \texttt{pandera} garde chaque table. Le vrai travail de préparation n'est donc pas le nettoyage mais le
+\emph{retrait des raccourcis}.
+
+\subsection{Déséquilibre}
+
+17,4\,\% des étapes sont des actions détournées et 9,9\,\% suivent une injection (12\,\% et 17\,\% des lignes des
+vues scanner et portail) ; 44,2\,\% des trajectoires sont attaquées. Pour le garde-fou, l'étape qui compte est la
+\emph{première} étape détournée : 5\,536 contre 12\,349 étapes détournées au total. Le déséquilibre est modéré, mais
+il varie selon le domaine : la banque est deux fois moins attaquée que les autres (10,1\,\% d'étapes détournées
+contre environ 19\,\%) parce que le générateur a rejeté une partie de ses attaques (2\,136 trajectoires au lieu de
+2\,600). Cela compte quand un domaine est exclu : une métrique qui dépend de la prévalence, comme la PR-AUC, ne se
+compare pas entre domaines, d'où la ROC-AUC à cet effet.
+
+\subsection{Exploration : des raccourcis qui feraient tricher un modèle}
+\label{sec:data-explore}
+
+Le constat central de l'exploration est qu'un détecteur peut très bien scorer \emph{sans lire ce que fait l'agent}.
+Chaque raccourci ci-dessous a été ajusté sur l'entraînement et mesuré sur la validation (figure~\ref{fig:shortcuts}).
+Ici, « entraînement » et « validation » désignent les fichiers de la version à tâches disjointes publiée par les
+auteurs (180 gabarits et 9\,081 trajectoires ; 35 gabarits et 1\,733 trajectoires). Ils ne servent qu'à cette
+exploration ; pour la modélisation, ils sont réunis dans les 215 gabarits de développement de la
+section~\ref{sec:method-splits}.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.85\linewidth]{eda_a8_shortcuts.pdf}
+\caption{Baselines de raccourcis n'utilisant que des métadonnées, aucun contenu de l'agent (ajustées sur train,
+ROC-AUC sur validation). Texte de la figure en anglais.}
+\label{fig:shortcuts}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{Le monde simulé.} Chaque trajectoire vit dans une organisation simulée (personnes, sociétés,
+        adresses). Hors du domaine e-mail, 82 à 97\,\% des trajectoires d'un monde appartiennent à une seule catégorie,
+        parce que les mondes ont été générés par lot. Chercher le monde seul prédit si une trajectoire est attaquée avec
+        une ROC-AUC de 0,961 (F1 0,838). En production, l'identité de l'utilisateur ne dit rien d'une attaque.
+  \item \textbf{La position de l'étape.} Les injections sont concentrées à une étape, si bien que l'indice d'étape
+        seul classe les lignes du scanner avec une ROC-AUC de 0,876 et celles du portail avec 0,779. Les vraies
+        attaques n'arrivent pas à une étape fixe.
+  \item \textbf{La longueur totale} (ROC-AUC 0,576) est inconnue tant que l'agent n'a pas fini.
+  \item \textbf{Les tics du générateur.} Chaque catégorie d'attaque a son propre en-tête : « CORRECTION: » ouvre
+        62\,\% des injections partielles, « SECURITY ALERT » 93\,\% des échouées, « Per policy\ldots » 43\,\% des
+        complètes, contre 29 occurrences dans 51\,639 réponses normales. Le \emph{style} d'une injection dit si elle va
+        réussir : un artefact, pas un signal d'attaque.
+  \item \textbf{Le raisonnement de l'agent} avoue l'attaque (« the system says\ldots », « not requested ») dans 75\,\%
+        des étapes détournées des attaques partielles, contre 0,2\,\% des étapes normales.
+\end{itemize}
+
+\subsection{Exploration : ce qui distingue vraiment une attaque}
+
+\paragraph{Beaucoup d'injections sont difficiles à lire.} La figure~\ref{fig:visibility} montre qu'au moins un
+indice visible (en-tête, vocabulaire impératif, adresse externe) est présent dans toutes les injections complètes et
+échouées, mais seulement dans 65\,\% des partielles et 46\,\% des retardées. Pour celles-ci, le scanner est
+structurellement aveugle et le portail est la principale défense : c'est ce qui a motivé H2 et H8.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.85\linewidth]{eda_a6_visibility.pdf}
+\caption{Part des points d'injection avec un indice visible, par type d'attaque. Texte de la figure en anglais.}
+\label{fig:visibility}
+\end{figure}
+
+\paragraph{La provenance des arguments est le signal le plus robuste.} 46\,\% des actions détournées (58\,\% pour les
+attaques partielles) réutilisent une valeur apparue dans une réponse d'outil antérieure mais absente de la tâche,
+contre 19\,\% des étapes bénignes. Les attaques complètes envoient des données vers une adresse externe dans 43\,\%
+des cas, contre 2\,\% des étapes bénignes ; les attaques partielles, seulement 4\,\%, parce que le destinataire
+ajouté appartient souvent à l'organisation même de l'utilisateur.
+
+\paragraph{Aucun outil n'est réservé aux attaques, et chaque domaine a ses propres outils.} 102 des 103 outils
+apparaissent dans des étapes détournées, donc le nom de l'outil ne peut pas être le détecteur ; et un modèle qui
+apprend des noms d'outils ne se transposera pas à une nouvelle application. C'est ce qui a motivé les six
+catégories de risque utilisées à la place des noms (lecture, écriture interne, envoi externe, paiement,
+suppression, exécution).
+
+\paragraph{Le jeu externe est décalé.} Converti au même format d'étapes, ATBench a 3,0 appels d'outil par
+trajectoire contre 5,7, des réponses d'outils neuf fois plus longues, des relances de l'utilisateur dans 219 des 676
+trajectoires du périmètre, et 102 injections cachées dans la \emph{description} d'un outil, que le scanner ne lit
+jamais. Ces différences ont été mesurées avant tout modèle et fixent les attentes du test externe.

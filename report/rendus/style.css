@@ -17,3 +17,5 @@ img { display: block; max-width: 100%; margin: 0 auto; }
 figcaption { font-size: 9pt; color: #444; text-align: center; margin-top: 3pt; }
 code { font-family: Menlo, monospace; font-size: 8.6pt; white-space: nowrap; }
 .repro { font-size: 9pt; color: #444; margin-top: 10pt; }
+.repo .url { font-weight: 400; font-size: 9.8pt; }
+.repo a { color: #1f4e8c; text-decoration: none; }

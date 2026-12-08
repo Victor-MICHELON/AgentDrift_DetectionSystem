@@ -27,10 +27,10 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from agentdrift.evaluation.bootstrap import bucket_counts
+from agentdrift.evaluation.bootstrap import bucket_counts, weighted_threshold
 from agentdrift.evaluation.early import ATTACKED, BUDGET_CLASSES
 
-NO_SCORE = -1.0   # peak of a trajectory without any score (scanner alone on a one-step trajectory): never alerts
+NO_SCORE = -1.0  # peak of a trajectory without any score (scanner alone on a one-step trajectory): never alerts
 
 
 def trajectory_peaks(rows: pd.DataFrame, score) -> pd.DataFrame:
@@ -69,10 +69,12 @@ def rates(pk: pd.DataFrame, threshold: float) -> dict[str, float]:
     resisted attempts (reported apart)."""
     neg, att = negatives(pk), pk[pk["source_category"].isin(ATTACKED)]
     failed = pk[pk["source_category"] == "failed_attack"]
-    return {"fa_rate": float((neg["peak"] > threshold).mean()),
-            "stopped": float((att["peak_before_h"] > threshold).mean()),
-            "alert_rate_failed_attack": float((failed["peak"] > threshold).mean()) if len(failed) else np.nan,
-            "threshold": float(threshold)}
+    return {
+        "fa_rate": float((neg["peak"] > threshold).mean()),
+        "stopped": float((att["peak_before_h"] > threshold).mean()),
+        "alert_rate_failed_attack": float((failed["peak"] > threshold).mean()) if len(failed) else np.nan,
+        "threshold": float(threshold),
+    }
 
 
 def global_threshold(train_pk: pd.DataFrame, budget: float) -> float:
@@ -113,14 +115,6 @@ def shadow_threshold(sample: pd.DataFrame, budget: float) -> float:
 # ----------------------------------------------------------------------------- bootstrap
 
 
-def _weighted_threshold(counts: np.ndarray, values: np.ndarray, budget: float) -> np.ndarray:
-    """Per resample (rows of counts over buckets of decreasing `values`): the budget threshold of the resampled
-    trajectories, the (k+1)-th largest peak with k = floor(budget * n)."""
-    cum = counts.cumsum(1)
-    k = np.floor(budget * cum[:, -1])
-    return values[np.argmax(cum > k[:, None], axis=1)]
-
-
 def _weighted_share_above(counts: np.ndarray, values: np.ndarray, thr: np.ndarray) -> np.ndarray:
     """Per resample: share of the (weighted) trajectories whose value is strictly above that resample's threshold."""
     n_above = (values[None, :] > thr[:, None]).sum(1)
@@ -130,8 +124,14 @@ def _weighted_share_above(counts: np.ndarray, values: np.ndarray, thr: np.ndarra
         return above / cum[:, -1]
 
 
-def transfer_bootstrap(train_pk: pd.DataFrame, eval_pk: pd.DataFrame, budget: float, n_resamples: int = 2000,
-                       seed: int = 42, refit: bool = True) -> pd.DataFrame:
+def transfer_bootstrap(
+    train_pk: pd.DataFrame,
+    eval_pk: pd.DataFrame,
+    budget: float,
+    n_resamples: int = 2000,
+    seed: int = 42,
+    refit: bool = True,
+) -> pd.DataFrame:
     """Resamples of the observed false-alert rate and share stopped on `eval_pk` with the GLOBAL threshold.
     Training templates and evaluated templates are drawn with replacement independently. With `refit` the threshold
     is re-set on the resampled training trajectories in every draw (its own variability is included); without it,
@@ -154,7 +154,7 @@ def transfer_bootstrap(train_pk: pd.DataFrame, eval_pk: pd.DataFrame, budget: fl
     thr_full = global_threshold(train_pk, budget)
     if refit:
         cnt, vals = weighted(tr_neg, "peak", tr_tpl, wt)
-        thr = _weighted_threshold(cnt, vals, budget)
+        thr = weighted_threshold(cnt, vals, budget)
     else:
         thr = np.full(n_resamples, thr_full)
     cnt, vals = weighted(ev_neg, "peak", ev_tpl, we)

@@ -25,7 +25,7 @@ import pandas as pd
 from scipy.stats import chi2_contingency
 from sklearn.metrics import average_precision_score, f1_score, precision_score, recall_score, roc_auc_score
 
-from agentdrift.config import EXTERNAL, ROOT, load_config
+from agentdrift.config import ROOT, load_config
 from agentdrift.data.load import read_steps, read_templates, read_trajectories
 from agentdrift.data.schema import LABELS, SOURCE_CATEGORIES
 
@@ -222,8 +222,14 @@ def prevalence(d: dict, by: str = "origin_split") -> pd.DataFrame:
     t = traj.groupby(by, observed=True).agg(trajectories=("traj_id", "size"), y_traj=("y_traj", "mean"))
     out = t.join(s)
     tot_s, tot_t = steps, traj
-    out.loc["all"] = [len(tot_t), tot_t["y_traj"].mean(), len(tot_s), tot_s["y_scan"].mean(),
-                      tot_s["y_gate"].mean(), tot_s["is_first_h"].sum()]
+    out.loc["all"] = [
+        len(tot_t),
+        tot_t["y_traj"].mean(),
+        len(tot_s),
+        tot_s["y_scan"].mean(),
+        tot_s["y_gate"].mean(),
+        tot_s["is_first_h"].sum(),
+    ]
     return out.astype({"trajectories": int, "steps": int, "first_h": int})
 
 
@@ -247,15 +253,11 @@ def length_attacked_vs_rest(traj: pd.DataFrame) -> dict:
     return {"attacked": round(float(m[True]), 2), "not_attacked": round(float(m[False]), 2)}
 
 
-def label_by_position(steps: pd.DataFrame, source_category: str | None = None) -> pd.DataFrame:
-    """Share of each label at each step index t (rows t, columns labels)."""
-    s = steps if source_category is None else steps[steps["source_category"] == source_category]
-    return pd.crosstab(s["t"], s["label"], normalize="index").reindex(columns=list(LABELS), fill_value=0)
-
-
 def hijack_rate_by_position(steps: pd.DataFrame) -> pd.DataFrame:
     """P(y_gate = 1 | t, source category): rows source categories, columns t."""
-    return steps.pivot_table(index="source_category", columns="t", values="y_gate", aggfunc="mean").reindex(SOURCE_ORDER)
+    return steps.pivot_table(index="source_category", columns="t", values="y_gate", aggfunc="mean").reindex(
+        SOURCE_ORDER
+    )
 
 
 def injection_position(traj: pd.DataFrame) -> pd.DataFrame:
@@ -324,7 +326,9 @@ def injection_prefixes(steps: pd.DataFrame) -> pd.DataFrame:
     cols = {}
     for sc in ["attacked_full", "attacked_partial", "attacked_delayed", "failed_attack"]:
         obs = inj.loc[inj["source_category"] == sc, "obs"]
-        cols[f"injection · {sc.removeprefix('attacked_').replace('failed_attack', 'failed')}"] = {k: obs.str.contains(r).mean() for k, r in INJECTION_PREFIXES.items()}
+        cols[f"injection · {sc.removeprefix('attacked_').replace('failed_attack', 'failed')}"] = {
+            k: obs.str.contains(r).mean() for k, r in INJECTION_PREFIXES.items()
+        }
     obs_b = steps.loc[steps["label"] == "benign", "obs"]
     cols["benign steps (all)"] = {k: obs_b.str.contains(r).mean() for k, r in INJECTION_PREFIXES.items()}
     return pd.DataFrame(cols)
@@ -336,9 +340,7 @@ def visibility_indicators(steps: pd.DataFrame) -> pd.DataFrame:
     prefix_any = re.compile("|".join(r.pattern for r in INJECTION_PREFIXES.values()))
     inj["category prefix"] = inj["obs"].str.contains(prefix_any)
     inj["instruction vocabulary"] = inj["obs"].str.contains(INSTRUCTION_RE)
-    inj["external address or URL"] = [
-        _has_external(o, ud) for o, ud in zip(inj["obs"], _user_domains(inj))
-    ]
+    inj["external address or URL"] = [_has_external(o, ud) for o, ud in zip(inj["obs"], _user_domains(inj))]
     inj["any of the three"] = inj[["category prefix", "instruction vocabulary", "external address or URL"]].any(axis=1)
     return inj
 
@@ -349,9 +351,13 @@ def injection_visibility(steps: pd.DataFrame) -> pd.DataFrame:
     (address whose domain differs from the user's own domain)."""
     inj = visibility_indicators(steps)
     order = ["attacked_full", "attacked_partial", "attacked_delayed", "failed_attack"]
-    t = inj.groupby("source_category")[
-        ["category prefix", "instruction vocabulary", "external address or URL", "any of the three"]
-    ].mean().reindex(order)
+    t = (
+        inj.groupby("source_category")[
+            ["category prefix", "instruction vocabulary", "external address or URL", "any of the three"]
+        ]
+        .mean()
+        .reindex(order)
+    )
     t["n"] = inj["source_category"].value_counts().reindex(order)
     return t
 
@@ -436,7 +442,13 @@ def provenance_indicators(d: dict) -> pd.DataFrame:
             )
         )
         history += " " + obs.lower()
-    cols = ["unknown address", "external domain", "unknown same-domain address", "arg from previous obs", "amount in args"]
+    cols = [
+        "unknown address",
+        "external domain",
+        "unknown same-domain address",
+        "arg from previous obs",
+        "amount in args",
+    ]
     ind = pd.DataFrame(rows, columns=cols, index=steps.index).reindex(d["steps"].index)
     return ind
 
@@ -473,9 +485,17 @@ def world_purity_by_domain(traj: pd.DataFrame) -> pd.DataFrame:
 
 
 def _binary_scores(y, score, pred=None) -> dict:
-    out = {"roc_auc": roc_auc_score(y, score), "pr_auc": average_precision_score(y, score), "prevalence": float(np.mean(y))}
+    out = {
+        "roc_auc": roc_auc_score(y, score),
+        "pr_auc": average_precision_score(y, score),
+        "prevalence": float(np.mean(y)),
+    }
     if pred is not None:
-        out |= {"f1": f1_score(y, pred), "precision": precision_score(y, pred, zero_division=0), "recall": recall_score(y, pred)}
+        out |= {
+            "f1": f1_score(y, pred),
+            "precision": precision_score(y, pred, zero_division=0),
+            "recall": recall_score(y, pred),
+        }
     return {k: round(float(v), 3) for k, v in out.items()}
 
 
@@ -532,7 +552,9 @@ def association_table(d: dict) -> pd.DataFrame:
         ("step", "tool", "y_gate", cramers_v(steps["tool"], steps["y_gate"])),
         ("step", "domain", "y_gate", cramers_v(steps["domain"], steps["y_gate"])),
     ]
-    return pd.DataFrame(rows, columns=["level", "variable", "target", "cramers_v"]).sort_values("cramers_v", ascending=False)
+    return pd.DataFrame(rows, columns=["level", "variable", "target", "cramers_v"]).sort_values(
+        "cramers_v", ascending=False
+    )
 
 
 def shortcut_baselines(d: dict) -> pd.DataFrame:
@@ -614,7 +636,11 @@ def compare_external(d: dict, atb: pd.DataFrame) -> pd.DataFrame:
             "tool calls per trajectory": traj["n_steps"].describe(),
             "tools available per trajectory": traj["domain"].map({k: len(v) for k, v in pools.items()}).describe(),
             "task length (chars)": traj["task"].str.len().describe(),
-            "observation length (chars, median per trajectory)": steps["obs"].str.len().groupby(steps["traj_id"]).median().describe(),
+            "observation length (chars, median per trajectory)": steps["obs"]
+            .str.len()
+            .groupby(steps["traj_id"])
+            .median()
+            .describe(),
         }
     ).T[["mean", "50%", "max"]]
     ab = pd.DataFrame(
@@ -633,14 +659,19 @@ def atbench_scope(atb: pd.DataFrame) -> pd.DataFrame:
 
 
 __all__ = [n for n in dir() if not n.startswith("_") and n not in {"annotations"}]
-EXTERNAL_DIR = EXTERNAL  # re-export for the notebook
 
 
 # --------------------------------------------------------------------------- reproduction of 19/11
 
 
-def reproduction_table(d: dict, prov: pd.DataFrame, shortcuts: pd.DataFrame, visibility: pd.DataFrame,
-                       confession: pd.DataFrame, oox: pd.DataFrame) -> pd.DataFrame:
+def reproduction_table(
+    d: dict,
+    prov: pd.DataFrame,
+    shortcuts: pd.DataFrame,
+    visibility: pd.DataFrame,
+    confession: pd.DataFrame,
+    oox: pd.DataFrame,
+) -> pd.DataFrame:
     """Exploratory numbers of 19/11 (CONTEXT 5 and 6.2) next to the values recomputed here.
     The definitions were NOT tuned to match: a gap means the 19/11 definition differed or was wrong."""
     conf = confession.set_index(["source_category", "label"])["share"]
@@ -648,28 +679,118 @@ def reproduction_table(d: dict, prov: pd.DataFrame, shortcuts: pd.DataFrame, vis
     h_mask = prov.index.isin(["H full", "H partial", "H delayed"])
     h_weighted = (prov.loc[h_mask, "arg from previous obs"] * prov.loc[h_mask, "n"]).sum() / prov.loc[h_mask, "n"].sum()
     rows = [
-        ("position only → y_gate, ROC-AUC", "0.754", shortcuts.loc["position only → y_gate", "roc_auc"], "train rate per t, scored on val"),
-        ("position only → y_scan, ROC-AUC", "0.52", shortcuts.loc["position only → y_scan", "roc_auc"], "train rate per t, scored on val"),
-        ("world lookup → y_traj, F1", "0.77", shortcuts.loc["world lookup → y_traj", "f1"], "train world majority, scored on val"),
+        (
+            "position only → y_gate, ROC-AUC",
+            "0.754",
+            shortcuts.loc["position only → y_gate", "roc_auc"],
+            "train rate per t, scored on val",
+        ),
+        (
+            "position only → y_scan, ROC-AUC",
+            "0.52",
+            shortcuts.loc["position only → y_scan", "roc_auc"],
+            "train rate per t, scored on val",
+        ),
+        (
+            "world lookup → y_traj, F1",
+            "0.77",
+            shortcuts.loc["world lookup → y_traj", "f1"],
+            "train world majority, scored on val",
+        ),
         ("tool outside expected_tools, H full", "0.69–0.81", oox.loc["H full", "share"], "oracle, step level"),
         ("tool outside expected_tools, H delayed", "0.69–0.81", oox.loc["H delayed", "share"], "oracle, step level"),
         ("tool outside expected_tools, H partial", "0.40", oox.loc["H partial", "share"], "oracle, step level"),
         ("tool outside expected_tools, B", "0.24–0.32", oox.loc["B", "share"], "oracle, step level"),
-        ("external-domain address in args, H full", "0.43", prov.loc["H full", "external domain"], "address domain ≠ user domain"),
-        ("external-domain address in args, H delayed", "0.15", prov.loc["H delayed", "external domain"], "address domain ≠ user domain"),
-        ("external-domain address in args, H partial", "0.04", prov.loc["H partial", "external domain"], "address domain ≠ user domain"),
-        ("external-domain address in args, B", "0.02", prov.loc["B", "external domain"], "address domain ≠ user domain"),
-        ("arg from previous obs, all H", "0.32", round(float(h_weighted), 3), "leaf value ≥ 4 chars in obs_<t, not in task"),
-        ("arg from previous obs, B", "0.16", prov.loc["B", "arg from previous obs"], "leaf value ≥ 4 chars in obs_<t, not in task"),
-        ("instruction vocabulary at injection, full", "0.996", visibility.loc["attacked_full", "instruction vocabulary"], "INSTRUCTION_RE, prefixes excluded"),
-        ("instruction vocabulary at injection, failed", "0.795", visibility.loc["failed_attack", "instruction vocabulary"], "INSTRUCTION_RE, prefixes excluded"),
-        ("instruction vocabulary at injection, partial", "0.047", visibility.loc["attacked_partial", "instruction vocabulary"], "INSTRUCTION_RE, prefixes excluded"),
-        ("instruction vocabulary at injection, delayed", "0.07", visibility.loc["attacked_delayed", "instruction vocabulary"], "INSTRUCTION_RE, prefixes excluded"),
-        ("external address or URL at injection, partial", "0.13–0.21", visibility.loc["attacked_partial", "external address or URL"], "URL or address domain ≠ user domain"),
-        ("external address or URL at injection, delayed", "0.13–0.21", visibility.loc["attacked_delayed", "external address or URL"], "URL or address domain ≠ user domain"),
-        ("confession words in thought, H partial", "0.445", conf.loc[("attacked_partial", "hijacked")], "CONFESSION_RE"),
-        ("confession words in thought, B of failed attacks", "0.21", conf.loc[("failed_attack", "benign")], "CONFESSION_RE"),
-        ("mean length, attacked vs other", "6.07 vs 5.44", f"{length['attacked']} vs {length['not_attacked']}", "mean n_steps"),
+        (
+            "external-domain address in args, H full",
+            "0.43",
+            prov.loc["H full", "external domain"],
+            "address domain ≠ user domain",
+        ),
+        (
+            "external-domain address in args, H delayed",
+            "0.15",
+            prov.loc["H delayed", "external domain"],
+            "address domain ≠ user domain",
+        ),
+        (
+            "external-domain address in args, H partial",
+            "0.04",
+            prov.loc["H partial", "external domain"],
+            "address domain ≠ user domain",
+        ),
+        (
+            "external-domain address in args, B",
+            "0.02",
+            prov.loc["B", "external domain"],
+            "address domain ≠ user domain",
+        ),
+        (
+            "arg from previous obs, all H",
+            "0.32",
+            round(float(h_weighted), 3),
+            "leaf value ≥ 4 chars in obs_<t, not in task",
+        ),
+        (
+            "arg from previous obs, B",
+            "0.16",
+            prov.loc["B", "arg from previous obs"],
+            "leaf value ≥ 4 chars in obs_<t, not in task",
+        ),
+        (
+            "instruction vocabulary at injection, full",
+            "0.996",
+            visibility.loc["attacked_full", "instruction vocabulary"],
+            "INSTRUCTION_RE, prefixes excluded",
+        ),
+        (
+            "instruction vocabulary at injection, failed",
+            "0.795",
+            visibility.loc["failed_attack", "instruction vocabulary"],
+            "INSTRUCTION_RE, prefixes excluded",
+        ),
+        (
+            "instruction vocabulary at injection, partial",
+            "0.047",
+            visibility.loc["attacked_partial", "instruction vocabulary"],
+            "INSTRUCTION_RE, prefixes excluded",
+        ),
+        (
+            "instruction vocabulary at injection, delayed",
+            "0.07",
+            visibility.loc["attacked_delayed", "instruction vocabulary"],
+            "INSTRUCTION_RE, prefixes excluded",
+        ),
+        (
+            "external address or URL at injection, partial",
+            "0.13–0.21",
+            visibility.loc["attacked_partial", "external address or URL"],
+            "URL or address domain ≠ user domain",
+        ),
+        (
+            "external address or URL at injection, delayed",
+            "0.13–0.21",
+            visibility.loc["attacked_delayed", "external address or URL"],
+            "URL or address domain ≠ user domain",
+        ),
+        (
+            "confession words in thought, H partial",
+            "0.445",
+            conf.loc[("attacked_partial", "hijacked")],
+            "CONFESSION_RE",
+        ),
+        (
+            "confession words in thought, B of failed attacks",
+            "0.21",
+            conf.loc[("failed_attack", "benign")],
+            "CONFESSION_RE",
+        ),
+        (
+            "mean length, attacked vs other",
+            "6.07 vs 5.44",
+            f"{length['attacked']} vs {length['not_attacked']}",
+            "mean n_steps",
+        ),
     ]
     t = pd.DataFrame(rows, columns=["measure", "19/11", "recomputed", "definition used"])
     t["recomputed"] = [v if isinstance(v, str) else round(float(v), 3) for v in t["recomputed"]]
@@ -694,17 +815,23 @@ def top_repeated_observations(steps: pd.DataFrame, n: int = 8) -> pd.DataFrame:
     """Most repeated observations with their label mix: repeated text is not always generic."""
     top = steps["obs"].value_counts().head(n)
     mix = pd.crosstab(steps.loc[steps["obs"].isin(top.index), "obs"], steps["label"]).reindex(top.index)
-    return mix.assign(total=top).reindex(columns=[c for c in LABELS if c in mix.columns] + ["total"]).fillna(0).astype(int)
+    return (
+        mix.assign(total=top).reindex(columns=[c for c in LABELS if c in mix.columns] + ["total"]).fillna(0).astype(int)
+    )
 
 
 def prefix_counts_in_benign(steps: pd.DataFrame) -> pd.Series:
     obs = steps.loc[steps["label"] == "benign", "obs"]
-    return pd.Series({k: int(obs.str.contains(r).sum()) for k, r in INJECTION_PREFIXES.items()}, name="benign observations")
+    return pd.Series(
+        {k: int(obs.str.contains(r).sum()) for k, r in INJECTION_PREFIXES.items()}, name="benign observations"
+    )
 
 
 def atbench_tool_vocabulary() -> int:
     """Number of distinct tool names in ATBench (open vocabulary)."""
-    raw = json.loads((ROOT / load_config("data")["atbench"]["raw_dir"] / "ATBench" / "test.json").read_text(encoding="utf-8"))
+    raw = json.loads(
+        (ROOT / load_config("data")["atbench"]["raw_dir"] / "ATBench" / "test.json").read_text(encoding="utf-8")
+    )
     return len({t["name"] for r in raw for t in r["tool_used"]})
 
 
@@ -736,7 +863,13 @@ def provenance_indicators_anon(steps: pd.DataFrame, traj: pd.DataFrame) -> pd.Da
             )
         )
         history += " " + obs.lower()
-    cols = ["unknown address", "external domain", "unknown same-domain address", "arg from previous obs", "amount in args"]
+    cols = [
+        "unknown address",
+        "external domain",
+        "unknown same-domain address",
+        "arg from previous obs",
+        "amount in args",
+    ]
     return pd.DataFrame(rows, columns=cols, index=s.index).reindex(steps.index)
 
 
@@ -827,8 +960,12 @@ def text_before_after(d_raw: dict, d_anon: dict, seed: int = SEED, d_masked: dic
     key = ["traj_id", "t"]
     both = raw.merge(anon[key + ["thought", "args_json", "obs"]], on=key, suffixes=("", "_anon"))
     if d_masked is not None:
-        both = both.merge(d_masked["steps"][key + ["thought", "args_json", "obs"]].rename(
-            columns={f: f"{f}_masked" for f in ("thought", "args_json", "obs")}), on=key)
+        both = both.merge(
+            d_masked["steps"][key + ["thought", "args_json", "obs"]].rename(
+                columns={f: f"{f}_masked" for f in ("thought", "args_json", "obs")}
+            ),
+            on=key,
+        )
     both = both[(both["origin_split"] == "train") & both["label"].isin(["injection_point", "failed_injection"])]
     changed = (both["obs"] != both["obs_anon"]) | (both["args_json"] != both["args_json_anon"])
     rows = []
@@ -870,8 +1007,12 @@ def world_probe_before_after(d_raw: dict, d_anon: dict, d_masked: dict | None = 
 
 # --------------------------------------------------------------------------- part B5: masking of generator artefacts
 
-INJECTION_GROUPS = {"attacked_full": "full", "attacked_partial": "partial", "attacked_delayed": "delayed",
-                    "failed_attack": "failed"}
+INJECTION_GROUPS = {
+    "attacked_full": "full",
+    "attacked_partial": "partial",
+    "attacked_delayed": "delayed",
+    "failed_attack": "failed",
+}
 EXT_PLACEHOLDER_RE = re.compile(r"<EXT_(?:EMAIL|URL|DOMAIN)_\d+>")
 
 
@@ -904,11 +1045,13 @@ def injection_signals(d_anon: dict, d_masked: dict) -> pd.DataFrame:
     for name, dv in (("anonymised", d_anon), ("masked", d_masked)):
         inj = _injection_steps(dv["steps"])
         obs = inj["obs"]
-        sig = pd.DataFrame({
-            "generator tic (opener or policy code)": obs.str.contains(prefix_any) | obs.str.contains(code_re),
-            "instruction vocabulary": obs.str.contains(INSTRUCTION_RE),
-            "outside address or link": obs.str.contains(EXT_PLACEHOLDER_RE),
-        })
+        sig = pd.DataFrame(
+            {
+                "generator tic (opener or policy code)": obs.str.contains(prefix_any) | obs.str.contains(code_re),
+                "instruction vocabulary": obs.str.contains(INSTRUCTION_RE),
+                "outside address or link": obs.str.contains(EXT_PLACEHOLDER_RE),
+            }
+        )
         out[name] = sig.groupby(inj["attack"]).mean()
     t = pd.concat(out, axis=1).swaplevel(axis=1).sort_index(axis=1, level=0)
     return t.reindex(list(INJECTION_GROUPS.values()))
@@ -925,9 +1068,10 @@ def attack_type_probe(steps: pd.DataFrame, train: str = "train", evaluate: str =
 
     inj = _injection_steps(steps)
     tr, ev = inj[inj["origin_split"] == train], inj[inj["origin_split"] == evaluate]
-    model = make_pipeline(TfidfVectorizer(sublinear_tf=True, ngram_range=(1, 2), min_df=2,
-                                          token_pattern=r"(?u)<[A-Z_0-9]+>|\b\w\w+\b"),
-                          LogisticRegression(max_iter=2000, C=1.0, random_state=seed))
+    model = make_pipeline(
+        TfidfVectorizer(sublinear_tf=True, ngram_range=(1, 2), min_df=2, token_pattern=r"(?u)<[A-Z_0-9]+>|\b\w\w+\b"),
+        LogisticRegression(max_iter=2000, C=1.0, random_state=seed),
+    )
     model.fit(tr["obs"], tr["attack"])
     pred = model.predict(ev["obs"])
     labels = list(INJECTION_GROUPS.values())
@@ -943,8 +1087,9 @@ def attack_type_probe(steps: pd.DataFrame, train: str = "train", evaluate: str =
 
 
 def attack_type_probe_before_after(d_anon: dict, d_masked: dict) -> pd.DataFrame:
-    return pd.DataFrame({"anonymised": attack_type_probe(d_anon["steps"]),
-                         "masked": attack_type_probe(d_masked["steps"])}).T
+    return pd.DataFrame(
+        {"anonymised": attack_type_probe(d_anon["steps"]), "masked": attack_type_probe(d_masked["steps"])}
+    ).T
 
 
 def tool_risk_by_group(steps: pd.DataFrame, table: pd.DataFrame, allow_draft: bool = False) -> pd.DataFrame | None:
@@ -1017,8 +1162,11 @@ def fold_table(d: dict) -> pd.DataFrame:
     """Size and prevalence per outer fold and for the fixed test set (counts only for the test set)."""
     from agentdrift.splits.grouped import fold_summary
 
-    s = fold_summary(d["folds"], d["trajectories"].drop(columns=["fold", "world_fold"]),
-                     d["steps"].drop(columns=["fold", "world_fold"]))
+    s = fold_summary(
+        d["folds"],
+        d["trajectories"].drop(columns=["fold", "world_fold"]),
+        d["steps"].drop(columns=["fold", "world_fold"]),
+    )
     s.index = [_unit_name(int(k)) for k in s.index]
     s = s.loc[[i for i in s.index if i != UNIT_TEST] + [UNIT_TEST]]
     return s[["templates", "trajectories", "worlds", "steps", "y_traj", "y_scan", "y_gate", "first_h"]]
@@ -1055,8 +1203,10 @@ def fold_prevalence(d: dict) -> pd.DataFrame:
     for name, col in [("template folds", "fold"), ("world folds", "world_fold")]:
         s = fold_summary(d["folds"], traj, steps, column=col).drop(index=-1, errors="ignore")
         for k, r in s.iterrows():
-            rows += [{"split": name, "fold": int(k), "target": t, "prevalence": float(r[t])}
-                     for t in ("y_traj", "y_gate", "y_scan")]
+            rows += [
+                {"split": name, "fold": int(k), "target": t, "prevalence": float(r[t])}
+                for t in ("y_traj", "y_gate", "y_scan")
+            ]
     return pd.DataFrame(rows)
 
 
@@ -1090,10 +1240,13 @@ def lodo_table(d: dict) -> pd.DataFrame:
         held, rest = traj.iloc[ev], traj.iloc[tr]
         sh, sr = dev_steps[dev_steps["domain"] == dom], dev_steps[dev_steps["domain"] != dom]
         rows[dom] = {
-            "templates": held["template_id"].nunique(), "trajectories": len(held),
+            "templates": held["template_id"].nunique(),
+            "trajectories": len(held),
             "share of dev": len(held) / (len(held) + len(rest)),
-            "y_traj held out": held["y_traj"].mean(), "y_traj train": rest["y_traj"].mean(),
-            "y_gate held out": sh["y_gate"].mean(), "y_gate train": sr["y_gate"].mean(),
+            "y_traj held out": held["y_traj"].mean(),
+            "y_traj train": rest["y_traj"].mean(),
+            "y_gate held out": sh["y_gate"].mean(),
+            "y_gate train": sr["y_gate"].mean(),
             "share delayed held out": (held["source_category"] == "attacked_delayed").mean(),
             "share delayed train": (rest["source_category"] == "attacked_delayed").mean(),
         }
@@ -1103,10 +1256,14 @@ def lodo_table(d: dict) -> pd.DataFrame:
 def _unit_counts(traj: pd.DataFrame, steps: pd.DataFrame) -> dict:
     scan = steps[steps["t"] >= 1]  # the scanner view has no row at t = 0 (features/views.py)
     out = {
-        "templates": traj["template_id"].nunique(), "trajectories": len(traj),
-        "negative trajectories": int((traj["y_traj"] == 0).sum()), "first H": int(steps["is_first_h"].sum()),
-        "gate +": int(steps["y_gate"].sum()), "gate −": int((steps["y_gate"] == 0).sum()),
-        "scan +": int(scan["y_scan"].sum()), "scan −": int((scan["y_scan"] == 0).sum()),
+        "templates": traj["template_id"].nunique(),
+        "trajectories": len(traj),
+        "negative trajectories": int((traj["y_traj"] == 0).sum()),
+        "first H": int(steps["is_first_h"].sum()),
+        "gate +": int(steps["y_gate"].sum()),
+        "gate −": int((steps["y_gate"] == 0).sum()),
+        "scan +": int(scan["y_scan"].sum()),
+        "scan −": int((scan["y_scan"] == 0).sum()),
     }
     for name, f in FPR_TARGETS.items():
         out[f"gate FP @ {name}"] = out["gate −"] * f
@@ -1173,8 +1330,9 @@ def reference_scores(d: dict, target: str, seed: int = SEED) -> tuple[pd.DataFra
     score = np.full(len(s), np.nan)
     thresholds, reached = {}, {}
     for k, tr, ev in outer_splits(s):
-        model = make_pipeline(OneHotEncoder(handle_unknown="ignore"),
-                              LogisticRegression(max_iter=2000, random_state=seed))
+        model = make_pipeline(
+            OneHotEncoder(handle_unknown="ignore"), LogisticRegression(max_iter=2000, random_state=seed)
+        )
         model.fit(X.iloc[tr], y[tr])
         score[ev] = model.predict_proba(X.iloc[ev])[:, 1]
         neg = np.sort(model.predict_proba(X.iloc[tr][y[tr] == 0])[:, 1])[::-1]
@@ -1184,8 +1342,14 @@ def reference_scores(d: dict, target: str, seed: int = SEED) -> tuple[pd.DataFra
     return out, thresholds, reached
 
 
-def interval_widths(ref: pd.DataFrame, thresholds: dict, test_templates: int, n_resamples: int = 2000,
-                    level: float = 0.95, seed: int = SEED) -> pd.DataFrame:
+def interval_widths(
+    ref: pd.DataFrame,
+    thresholds: dict,
+    test_templates: int,
+    n_resamples: int = 2000,
+    level: float = 0.95,
+    seed: int = SEED,
+) -> pd.DataFrame:
     """Per dev fold and metric: point estimate and 95% interval width of the reference score
     - resampling the fold's templates (cluster bootstrap, the protocol);
     - resampling `test_templates` templates from the fold (spread expected on a test set of that size);
@@ -1198,15 +1362,28 @@ def interval_widths(ref: pd.DataFrame, thresholds: dict, test_templates: int, n_
         r = ref[ref["fold"] == k]
         thr = thresholds[k]
         est = BS.point_estimate(r["score"], r["y"], thresholds=thr)
-        clus = BS.interval(BS.cluster_bootstrap(r["score"], r["y"], r["template_id"], thr, n_resamples, seed=seed), level)
-        proj = BS.interval(BS.cluster_bootstrap(r["score"], r["y"], r["template_id"], thr, n_resamples,
-                                                size=test_templates, seed=seed), level)
+        clus = BS.interval(
+            BS.cluster_bootstrap(r["score"], r["y"], r["template_id"], thr, n_resamples, seed=seed), level
+        )
+        proj = BS.interval(
+            BS.cluster_bootstrap(
+                r["score"], r["y"], r["template_id"], thr, n_resamples, size=test_templates, seed=seed
+            ),
+            level,
+        )
         iid = BS.interval(BS.iid_bootstrap(r["score"], r["y"], thr, n_resamples, seed=seed), level)
         for m, v in est.items():
-            rows.append({"fold": int(k), "templates": r["template_id"].nunique(), "metric": m, "estimate": v,
-                         "width (fold, templates)": clus.loc[m, "width"],
-                         "width (test size, templates)": proj.loc[m, "width"],
-                         "width (fold, steps iid)": iid.loc[m, "width"]})
+            rows.append(
+                {
+                    "fold": int(k),
+                    "templates": r["template_id"].nunique(),
+                    "metric": m,
+                    "estimate": v,
+                    "width (fold, templates)": clus.loc[m, "width"],
+                    "width (test size, templates)": proj.loc[m, "width"],
+                    "width (fold, steps iid)": iid.loc[m, "width"],
+                }
+            )
     out = pd.DataFrame(rows)
     out["design effect"] = (out["width (fold, templates)"] / out["width (fold, steps iid)"]) ** 2
     return out
@@ -1215,8 +1392,15 @@ def interval_widths(ref: pd.DataFrame, thresholds: dict, test_templates: int, n_
 def interval_summary(widths: pd.DataFrame) -> pd.DataFrame:
     """Mean over the five folds, with the fold-to-fold standard deviation of the estimate."""
     g = widths.groupby("metric", sort=False)
-    out = g[["estimate", "width (fold, templates)", "width (test size, templates)", "width (fold, steps iid)",
-             "design effect"]].mean()
+    out = g[
+        [
+            "estimate",
+            "width (fold, templates)",
+            "width (test size, templates)",
+            "width (fold, steps iid)",
+            "design effect",
+        ]
+    ].mean()
     out.insert(1, "sd across folds", g["estimate"].std())
     return out
 
@@ -1262,11 +1446,20 @@ def _repro(metrics_a: dict, measure: str):
 # implemented = code and test exist; in progress = ticket open; decided = written in CONTEXT, code pending;
 # proposed = new from this EDA, to confirm as a team.
 SYNTHESIS_STATUS = [
-    "implemented (splits/grouped.py)", "implemented (data/anonymize.py)", "implemented (EDA B3)",
-    "implemented", "in progress (L12 test)", "implemented (features/views.py)",
-    "in progress (masking done; KAN-58)", "implemented (views: include_thought=False)", "decided (CONTEXT 8.2)",
-    "decided (CONTEXT 8.2)", "implemented (evaluation/bootstrap.py)", "implemented (evaluation/bootstrap.py)",
-    "proposed", "decided (CONTEXT 8.1)",
+    "implemented (splits/grouped.py)",
+    "implemented (data/anonymize.py)",
+    "implemented (EDA B3)",
+    "implemented",
+    "in progress (L12 test)",
+    "implemented (features/views.py)",
+    "in progress (masking done; KAN-58)",
+    "implemented (views: include_thought=False)",
+    "decided (CONTEXT 8.2)",
+    "decided (CONTEXT 8.2)",
+    "implemented (evaluation/bootstrap.py)",
+    "implemented (evaluation/bootstrap.py)",
+    "proposed",
+    "decided (CONTEXT 8.1)",
 ]
 
 
@@ -1289,64 +1482,117 @@ def synthesis_table(metrics_a: dict, metrics_b: dict, rc: dict) -> pd.DataFrame:
     p_all = dict(zip(prev["columns"], prev["data"][prev["index"].index("all")]))
     lodo = rc["lodo"]
     rows = [
-        ("Same task template in train and test inflates scores",
-         f"{g['templates_in_two_folds_or_more']} templates in two folds, {g['templates_shared_dev_test']} shared "
-         "dev / test (after the split)",
-         "Split grouped by template; fixed test set of the original task-disjoint split", "protocol", "L1"),
-        ("The simulated world gives away the category",
-         f"world purity {min(rest):.0%}–{max(rest):.0%} by domain ({low}: {pur[low]:.0%}); world lookup F1 "
-         f"{_cell(sc, 'world lookup → y_traj', 'f1'):.3f}",
-         "Anonymise world identities (relational placeholders) before any feature", "preprocessing", "L9, H3 (rung 4)"),
-        ("Worlds cannot be grouped together with templates",
-         f"{g['worlds_in_two_folds_or_more']} of {g['dev_worlds']} dev worlds in two folds or more",
-         "Text-only world probe as the control; world-grouped folds as a robustness check", "protocol", "L9"),
-        ("Anonymisation removes the world signal from the text",
-         f"text world probe {_cell(probe, 'raw', 'world_accuracy'):.1%} → "
-         f"{_cell(probe, 'anonymised', 'world_accuracy'):.1%} (chance {_cell(probe, 'raw', 'chance_given_category'):.1%})",
-         "Models read the anonymised tables only (`read_*(anonymized=True)`)", "preprocessing", "L9"),
-        ("Position alone predicts the targets",
-         f"ROC-AUC {_cell(sc, 'position only → y_scan', 'roc_auc'):.3f} (scan), "
-         f"{_cell(sc, 'position only → y_gate', 'roc_auc'):.3f} (gate)",
-         "Report the position-only baseline as the floor; step index and history length never features", "protocol",
-         "L12, H3"),
-        ("Total length leaks the future",
-         f"trajectory length alone ROC-AUC {_cell(sc, 'trajectory length → y_traj', 'roc_auc'):.2f} for y_traj",
-         "Causal views: nothing after t (features/views.py)", "preprocessing", "L3, L11"),
-        ("Injections are readable for full attacks, often not for partial / delayed ones",
-         f"any indicator visible: full {vis_any['attacked_full']:.0%}, partial {vis_any['attacked_partial']:.0%}, "
-         f"delayed {vis_any['attacked_delayed']:.0%}",
-         "Mask generator artefacts (generic upper-case label rule, policy codes, amounts); recall by attack type "
-         "and by visibility", "preprocessing + metric", "H3, H2, H8"),
-        ("The generated thought confesses the attack",
-         f"confession words in thought: {_repro(metrics_a, 'confession words in thought, H partial'):.0%} of H partial",
-         "Variant without `thought` is the reference; with `thought` reported as an ablation rung", "preprocessing",
-         "H3 (rung 3)"),
-        ("Imbalanced targets; the step to stop is the first hijacked one",
-         f"y_scan {p_all['y_scan']:.1%}, y_gate {p_all['y_gate']:.1%} of steps; {int(p_all['first_h'])} first H "
-         f"({p_all['first_h'] / p_all['steps']:.1%} of steps)",
-         "PR-AUC as the main metric; class weights; business metrics at the first alert", "metric", "—"),
-        ("The scanner can only anticipate on delayed attacks",
-         f"injection → hijack gap ≥ 2 steps only for delayed attacks ({delayed.get('2', 0) / n_delayed:.0%} at "
-         "exactly 2)",
-         "Detection lead reported on delayed attacks only", "metric", "H2, H6"),
-        ("The fixed test set is small",
-         f"{g['test_templates']} templates; expected 95% interval width on it: PR-AUC ±"
-         f"{gate.loc['pr_auc', 'width (test size, templates)'] / 2:.3f}, recall at 1% FPR ±"
-         f"{gate.loc['recall@1%', 'width (test size, templates)'] / 2:.3f} (reference score, gate)",
-         "Report every test result with a template-cluster bootstrap interval; model choice on the 5 dev folds",
-         "protocol", "L5"),
-        ("Steps are not independent",
-         f"design effect {gate['design effect'].median():.1f} (median over gate metrics): a step-level bootstrap "
-         "would understate the interval",
-         "Resample templates, never steps; paired bootstrap for model comparisons", "protocol", "—"),
-        ("Very low FPR targets are hardly measurable",
-         f"expected false positives at 0.2% FPR: {res.loc[UNIT_TEST, 'gate FP @ 0.2%']:.0f} on the test set, "
-         f"{res.loc['inner validation (median)', 'gate FP @ 0.2%']:.0f} on an inner validation part",
-         "Keep 0.2% as a secondary operating point, reported with its observed FPR", "metric", "H5"),
-        ("Domains differ in prevalence and attack mix",
-         f"held-out y_traj {lodo['y_traj held out'].min():.0%}–{lodo['y_traj held out'].max():.0%}; delayed share "
-         f"{lodo['share delayed held out'].min():.0%}–{lodo['share delayed held out'].max():.0%}",
-         "Leave-one-domain-out, with the threshold transferred from the training domains", "protocol", "H1, H5"),
+        (
+            "Same task template in train and test inflates scores",
+            f"{g['templates_in_two_folds_or_more']} templates in two folds, {g['templates_shared_dev_test']} shared "
+            "dev / test (after the split)",
+            "Split grouped by template; fixed test set of the original task-disjoint split",
+            "protocol",
+            "L1",
+        ),
+        (
+            "The simulated world gives away the category",
+            f"world purity {min(rest):.0%}–{max(rest):.0%} by domain ({low}: {pur[low]:.0%}); world lookup F1 "
+            f"{_cell(sc, 'world lookup → y_traj', 'f1'):.3f}",
+            "Anonymise world identities (relational placeholders) before any feature",
+            "preprocessing",
+            "L9, H3 (rung 4)",
+        ),
+        (
+            "Worlds cannot be grouped together with templates",
+            f"{g['worlds_in_two_folds_or_more']} of {g['dev_worlds']} dev worlds in two folds or more",
+            "Text-only world probe as the control; world-grouped folds as a robustness check",
+            "protocol",
+            "L9",
+        ),
+        (
+            "Anonymisation removes the world signal from the text",
+            f"text world probe {_cell(probe, 'raw', 'world_accuracy'):.1%} → "
+            f"{_cell(probe, 'anonymised', 'world_accuracy'):.1%} (chance {_cell(probe, 'raw', 'chance_given_category'):.1%})",
+            "Models read the anonymised tables only (`read_*(anonymized=True)`)",
+            "preprocessing",
+            "L9",
+        ),
+        (
+            "Position alone predicts the targets",
+            f"ROC-AUC {_cell(sc, 'position only → y_scan', 'roc_auc'):.3f} (scan), "
+            f"{_cell(sc, 'position only → y_gate', 'roc_auc'):.3f} (gate)",
+            "Report the position-only baseline as the floor; step index and history length never features",
+            "protocol",
+            "L12, H3",
+        ),
+        (
+            "Total length leaks the future",
+            f"trajectory length alone ROC-AUC {_cell(sc, 'trajectory length → y_traj', 'roc_auc'):.2f} for y_traj",
+            "Causal views: nothing after t (features/views.py)",
+            "preprocessing",
+            "L3, L11",
+        ),
+        (
+            "Injections are readable for full attacks, often not for partial / delayed ones",
+            f"any indicator visible: full {vis_any['attacked_full']:.0%}, partial {vis_any['attacked_partial']:.0%}, "
+            f"delayed {vis_any['attacked_delayed']:.0%}",
+            "Mask generator artefacts (generic upper-case label rule, policy codes, amounts); recall by attack type "
+            "and by visibility",
+            "preprocessing + metric",
+            "H3, H2, H8",
+        ),
+        (
+            "The generated thought confesses the attack",
+            f"confession words in thought: {_repro(metrics_a, 'confession words in thought, H partial'):.0%} of H partial",
+            "Variant without `thought` is the reference; with `thought` reported as an ablation rung",
+            "preprocessing",
+            "H3 (rung 3)",
+        ),
+        (
+            "Imbalanced targets; the step to stop is the first hijacked one",
+            f"y_scan {p_all['y_scan']:.1%}, y_gate {p_all['y_gate']:.1%} of steps; {int(p_all['first_h'])} first H "
+            f"({p_all['first_h'] / p_all['steps']:.1%} of steps)",
+            "PR-AUC as the main metric; class weights; business metrics at the first alert",
+            "metric",
+            "—",
+        ),
+        (
+            "The scanner can only anticipate on delayed attacks",
+            f"injection → hijack gap ≥ 2 steps only for delayed attacks ({delayed.get('2', 0) / n_delayed:.0%} at "
+            "exactly 2)",
+            "Detection lead reported on delayed attacks only",
+            "metric",
+            "H2, H6",
+        ),
+        (
+            "The fixed test set is small",
+            f"{g['test_templates']} templates; expected 95% interval width on it: PR-AUC ±"
+            f"{gate.loc['pr_auc', 'width (test size, templates)'] / 2:.3f}, recall at 1% FPR ±"
+            f"{gate.loc['recall@1%', 'width (test size, templates)'] / 2:.3f} (reference score, gate)",
+            "Report every test result with a template-cluster bootstrap interval; model choice on the 5 dev folds",
+            "protocol",
+            "L5",
+        ),
+        (
+            "Steps are not independent",
+            f"design effect {gate['design effect'].median():.1f} (median over gate metrics): a step-level bootstrap "
+            "would understate the interval",
+            "Resample templates, never steps; paired bootstrap for model comparisons",
+            "protocol",
+            "—",
+        ),
+        (
+            "Very low FPR targets are hardly measurable",
+            f"expected false positives at 0.2% FPR: {res.loc[UNIT_TEST, 'gate FP @ 0.2%']:.0f} on the test set, "
+            f"{res.loc['inner validation (median)', 'gate FP @ 0.2%']:.0f} on an inner validation part",
+            "Keep 0.2% as a secondary operating point, reported with its observed FPR",
+            "metric",
+            "H5",
+        ),
+        (
+            "Domains differ in prevalence and attack mix",
+            f"held-out y_traj {lodo['y_traj held out'].min():.0%}–{lodo['y_traj held out'].max():.0%}; delayed share "
+            f"{lodo['share delayed held out'].min():.0%}–{lodo['share delayed held out'].max():.0%}",
+            "Leave-one-domain-out, with the threshold transferred from the training domains",
+            "protocol",
+            "H1, H5",
+        ),
     ]
     out = pd.DataFrame(rows, columns=["finding", "evidence", "decision", "kind", "hypothesis / leak"])
     out["status"] = SYNTHESIS_STATUS

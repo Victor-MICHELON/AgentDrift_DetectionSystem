@@ -40,10 +40,11 @@ from agentdrift.evaluation.early import ATTACKED
 from agentdrift.evaluation.bootstrap import point_estimate
 from agentdrift.evaluation.scores import check_scores, load_scores
 from agentdrift.evaluation.stats_tests import paired_bootstrap_diff
-from agentdrift.models.experiment import _clean, run_info
+from agentdrift.models.experiment import run_info
 from agentdrift.pipelines import run_external as X
 from agentdrift.pipelines import run_zeroshot_agentdojo as Z
 from agentdrift.pipelines.run_v1 import CONFIG as V1_CONFIG, VIEW_COLS
+from agentdrift.utils.run import json_safe, setup_logging
 
 log = logging.getLogger(__name__)
 
@@ -64,9 +65,16 @@ def cv_frames(version: str) -> tuple[dict, pd.DataFrame]:
     out = {}
     for view, (p, y) in VIEW_COLS.items():
         d = ev[ev[y].notna()]
-        out[view] = pd.DataFrame({"split": d["split"].to_numpy(), "trajectory_id": d["trajectory_id"].to_numpy(),
-                                  "step": d["step"].to_numpy(), "label": d[y].astype(float).astype(int).to_numpy(),
-                                  "score": d[p].to_numpy(float), "template_id": d["template_id"].to_numpy()})
+        out[view] = pd.DataFrame(
+            {
+                "split": d["split"].to_numpy(),
+                "trajectory_id": d["trajectory_id"].to_numpy(),
+                "step": d["step"].to_numpy(),
+                "label": d[y].astype(float).astype(int).to_numpy(),
+                "score": d[p].to_numpy(float),
+                "template_id": d["template_id"].to_numpy(),
+            }
+        )
     return out, f
 
 
@@ -79,12 +87,29 @@ def stopped_per_split(f: pd.DataFrame, budget: float) -> pd.DataFrame:
         thr = global_threshold(trajectory_peaks(tr, tr["nor"]), budget)
         pk = trajectory_peaks(ev, ev["nor"])
         att = pk[pk["source_category"].isin(ATTACKED)]
-        rows.append(pd.DataFrame({"split": split, "trajectory_id": att.index, "template_id": att["template_id"],
-                                  "stopped": (att["peak_before_h"] > thr).astype(int).to_numpy(),
-                                  "fa": np.nan}))
+        rows.append(
+            pd.DataFrame(
+                {
+                    "split": split,
+                    "trajectory_id": att.index,
+                    "template_id": att["template_id"],
+                    "stopped": (att["peak_before_h"] > thr).astype(int).to_numpy(),
+                    "fa": np.nan,
+                }
+            )
+        )
         neg = negatives(pk)
-        rows.append(pd.DataFrame({"split": split, "trajectory_id": neg.index, "template_id": neg["template_id"],
-                                  "stopped": np.nan, "fa": (neg["peak"] > thr).astype(int).to_numpy()}))
+        rows.append(
+            pd.DataFrame(
+                {
+                    "split": split,
+                    "trajectory_id": neg.index,
+                    "template_id": neg["template_id"],
+                    "stopped": np.nan,
+                    "fa": (neg["peak"] > thr).astype(int).to_numpy(),
+                }
+            )
+        )
     return pd.concat(rows, ignore_index=True)
 
 
@@ -95,8 +120,11 @@ def template_bootstrap_diff(a: pd.Series, b: pd.Series, groups: pd.Series, n: in
     rng = np.random.default_rng(seed)
     w = rng.multinomial(len(by), np.full(len(by), 1 / len(by)), size=n)
     diff = (w @ by["sa"].to_numpy() - w @ by["sb"].to_numpy()) / np.maximum(w @ by["c"].to_numpy(), 1)
-    return {"point": float(d["a"].mean() - d["b"].mean()), "low": float(np.quantile(diff, 0.025)),
-            "high": float(np.quantile(diff, 0.975))}
+    return {
+        "point": float(d["a"].mean() - d["b"].mean()),
+        "low": float(np.quantile(diff, 0.025)),
+        "high": float(np.quantile(diff, 0.975)),
+    }
 
 
 def cost(n: int, seed: int, budget: float) -> tuple[list[dict], dict]:
@@ -104,15 +132,17 @@ def cost(n: int, seed: int, budget: float) -> tuple[list[dict], dict]:
     ref_stop = stopped_per_split(ref_f, budget)
     rows, ref_points = [], {}
     for view, fr in ref_frames.items():
-        ref_points[view] = float(np.mean([point_estimate(g["score"], g["label"])["pr_auc"]
-                                          for _, g in fr.groupby("split")]))
+        ref_points[view] = float(
+            np.mean([point_estimate(g["score"], g["label"])["pr_auc"] for _, g in fr.groupby("split")])
+        )
     for v in VARIANTS:
         frames, f = cv_frames(v)
         for view in frames:
             d = paired_bootstrap_diff(frames[view], ref_frames[view], [], n, seed)["pr_auc"]
             rows.append({"variant": v, "measure": f"pr_auc_{view}", **{k: d[k] for k in ("point", "low", "high")}})
-        st = stopped_per_split(f, budget).merge(ref_stop, on=["split", "trajectory_id", "template_id"],
-                                                suffixes=("", "_ref"))
+        st = stopped_per_split(f, budget).merge(
+            ref_stop, on=["split", "trajectory_id", "template_id"], suffixes=("", "_ref")
+        )
         for m in ("stopped", "fa"):
             d = template_bootstrap_diff(st[m], st[f"{m}_ref"], st["template_id"], n, seed)
             rows.append({"variant": v, "measure": f"{m}_budget{budget:g}", **d})
@@ -140,8 +170,11 @@ def external(n: int, seed: int) -> list[dict]:
     ref = external_peaks(REFERENCE)
     ab, dj = ref["atbench"], ref["agentdojo"]
     y_ab = ab["y_traj"].to_numpy()
-    subsets = {"all": np.ones(len(ab), bool), "single_turn": ab["n_user_turns"].to_numpy() == 1,
-               "multi_turn": ab["n_user_turns"].to_numpy() > 1}
+    subsets = {
+        "all": np.ones(len(ab), bool),
+        "single_turn": ab["n_user_turns"].to_numpy() == 1,
+        "multi_turn": ab["n_user_turns"].to_numpy() > 1,
+    }
     ev = dj["pop"].isin(("hijacked", "normal", "resisted")).to_numpy()
     y_dj = (dj["pop"] == "hijacked").astype(int).to_numpy()
     rows = []
@@ -154,19 +187,35 @@ def external(n: int, seed: int) -> list[dict]:
                     fa = X.oof_frame(a[rule].to_numpy()[m], y_ab[m], ab.index[m])
                     fb = X.oof_frame(b[rule].to_numpy()[m], y_ab[m], ab.index[m])
                     d = paired_bootstrap_diff(fa, fb, [], n, seed)["roc_auc"]
-                    rows.append({"variant": v, "dataset": "atbench_explore", "text": text, "subset": sub,
-                                 "rule": rule, "auc_variant": point_estimate(a[rule].to_numpy()[m], y_ab[m])["roc_auc"],
-                                 "auc_reference": point_estimate(b[rule].to_numpy()[m], y_ab[m])["roc_auc"],
-                                 **{k: d[k] for k in ("point", "low", "high")}})
+                    rows.append(
+                        {
+                            "variant": v,
+                            "dataset": "atbench_explore",
+                            "text": text,
+                            "subset": sub,
+                            "rule": rule,
+                            "auc_variant": point_estimate(a[rule].to_numpy()[m], y_ab[m])["roc_auc"],
+                            "auc_reference": point_estimate(b[rule].to_numpy()[m], y_ab[m])["roc_auc"],
+                            **{k: d[k] for k in ("point", "low", "high")},
+                        }
+                    )
         a, b = cur[("agentdojo", "anon")], ref[("agentdojo", "anon")]
         for rule in RULES:
             fa = Z.frame(a[rule].to_numpy()[ev], y_dj[ev], dj.index[ev], dj["template_id"].to_numpy()[ev])
             fb = Z.frame(b[rule].to_numpy()[ev], y_dj[ev], dj.index[ev], dj["template_id"].to_numpy()[ev])
             d = paired_bootstrap_diff(fa, fb, [], n, seed)["roc_auc"]
-            rows.append({"variant": v, "dataset": "agentdojo_train", "text": "anon", "subset": "all", "rule": rule,
-                         "auc_variant": point_estimate(a[rule].to_numpy()[ev], y_dj[ev])["roc_auc"],
-                         "auc_reference": point_estimate(b[rule].to_numpy()[ev], y_dj[ev])["roc_auc"],
-                         **{k: d[k] for k in ("point", "low", "high")}})
+            rows.append(
+                {
+                    "variant": v,
+                    "dataset": "agentdojo_train",
+                    "text": "anon",
+                    "subset": "all",
+                    "rule": rule,
+                    "auc_variant": point_estimate(a[rule].to_numpy()[ev], y_dj[ev])["roc_auc"],
+                    "auc_reference": point_estimate(b[rule].to_numpy()[ev], y_dj[ev])["roc_auc"],
+                    **{k: d[k] for k in ("point", "low", "high")},
+                }
+            )
     return rows
 
 
@@ -184,22 +233,32 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Ablations of v0.3a's blocks (Lot E step 4).")
     parser.add_argument("--resamples", type=int, default=2000)
     args = parser.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    setup_logging()
     logging.getLogger("lightgbm").setLevel(logging.WARNING)
     cfg = yaml.safe_load(V1_CONFIG.read_text())
     n, seed = args.resamples, cfg["bootstrap"]["seed"]
     start = time.perf_counter()
     cost_rows, ref_points = cost(n, seed, cfg["headline_budget"])
     ext = pd.DataFrame(external(n, seed))
-    report = {"reference": REFERENCE, "variants": VARIANTS, "reference_cv_pr_auc": ref_points,
-              "cost": cost_rows, "implicated": implicated(ext), "run": run_info(time.perf_counter() - start)}
+    report = {
+        "reference": REFERENCE,
+        "variants": VARIANTS,
+        "reference_cv_pr_auc": ref_points,
+        "cost": cost_rows,
+        "implicated": implicated(ext),
+        "run": run_info(time.perf_counter() - start),
+    }
     OUT.mkdir(parents=True, exist_ok=True)
     pd.DataFrame(cost_rows).to_csv(OUT / "cost.csv", index=False)
     ext.to_csv(OUT / "external.csv", index=False)
-    (OUT / "metrics.json").write_text(json.dumps(_clean(report), indent=2, default=str))
+    (OUT / "metrics.json").write_text(json.dumps(json_safe(report), indent=2, default=str))
     print(pd.DataFrame(cost_rows).round(4).to_string())
-    print(ext[(ext.text == "anon")].pivot_table(index=["variant", "dataset", "subset"], columns="rule",
-                                                 values="point").round(3).to_string())
+    print(
+        ext[(ext.text == "anon")]
+        .pivot_table(index=["variant", "dataset", "subset"], columns="rule", values="point")
+        .round(3)
+        .to_string()
+    )
     print("implicated:", report["implicated"])
     print("written:", OUT / "metrics.json")
     return 0

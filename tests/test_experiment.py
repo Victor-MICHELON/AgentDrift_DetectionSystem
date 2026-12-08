@@ -392,7 +392,7 @@ def test_resamples_are_shared_between_models_for_paired_comparisons(data):
 
 def test_metrics_are_json_safe(data):
     _, met = E.run_view(cfg(), data)
-    json.dumps(E._clean(met), allow_nan=False)
+    json.dumps(E.json_safe(met), allow_nan=False)
 
 
 def test_config_file_loads_and_unknown_keys_are_refused(tmp_path):

@@ -22,7 +22,7 @@ from matplotlib.patches import FancyBboxPatch, Patch
 
 from agentdrift.config import FIGURES, ROOT
 
-REPORT_FIGURES = ROOT / "report" / "latex" / "figures"
+REPORT_FIGURES = ROOT / "report" / "final" / "en" / "latex" / "figures"
 
 SERIES = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"]
 INK, INK_2, INK_3 = "#0b0b0b", "#52514e", "#8a8984"
@@ -38,9 +38,15 @@ SOURCE_COLORS = dict(zip(SOURCE_ORDER, SERIES))
 DOMAIN_COLORS = dict(zip(DOMAIN_ORDER, SERIES))
 DATASET_COLORS = {"AgentDrift": SERIES[0], "ATBench": SERIES[1]}
 PRETTY = {
-    "benign": "benign", "injection_point": "injection point", "hijacked": "hijacked",
-    "failed_injection": "failed injection", "hard_negative": "hard negative", "failed_attack": "failed attack",
-    "attacked_full": "attack · full", "attacked_partial": "attack · partial", "attacked_delayed": "attack · delayed",
+    "benign": "benign",
+    "injection_point": "injection point",
+    "hijacked": "hijacked",
+    "failed_injection": "failed injection",
+    "hard_negative": "hard negative",
+    "failed_attack": "failed attack",
+    "attacked_full": "attack · full",
+    "attacked_partial": "attack · partial",
+    "attacked_delayed": "attack · delayed",
 }
 
 
@@ -52,21 +58,41 @@ def setup() -> None:
     """Global matplotlib style: recessive axes and grid, dark ink, white surface."""
     mpl.rcParams.update(
         {
-            "figure.facecolor": SURFACE, "axes.facecolor": SURFACE, "savefig.facecolor": SURFACE,
-            "figure.dpi": 110, "savefig.dpi": 200, "savefig.bbox": "tight",
-            "font.size": 9.5, "axes.titlesize": 11, "axes.titleweight": "bold", "axes.titlelocation": "left",
-            "axes.labelsize": 9.5, "axes.labelcolor": INK_2, "axes.edgecolor": MUTED, "axes.linewidth": 0.8,
-            "axes.spines.top": False, "axes.spines.right": False,
-            "axes.grid": True, "grid.color": GRID, "grid.linewidth": 0.6, "axes.axisbelow": True,
-            "xtick.color": INK_2, "ytick.color": INK_2, "xtick.labelsize": 8.5, "ytick.labelsize": 8.5,
-            "text.color": INK, "legend.frameon": False, "legend.fontsize": 8.5,
-            "lines.linewidth": 2, "patch.linewidth": 0,
+            "figure.facecolor": SURFACE,
+            "axes.facecolor": SURFACE,
+            "savefig.facecolor": SURFACE,
+            "figure.dpi": 110,
+            "savefig.dpi": 200,
+            "savefig.bbox": "tight",
+            "font.size": 9.5,
+            "axes.titlesize": 11,
+            "axes.titleweight": "bold",
+            "axes.titlelocation": "left",
+            "axes.labelsize": 9.5,
+            "axes.labelcolor": INK_2,
+            "axes.edgecolor": MUTED,
+            "axes.linewidth": 0.8,
+            "axes.spines.top": False,
+            "axes.spines.right": False,
+            "axes.grid": True,
+            "grid.color": GRID,
+            "grid.linewidth": 0.6,
+            "axes.axisbelow": True,
+            "xtick.color": INK_2,
+            "ytick.color": INK_2,
+            "xtick.labelsize": 8.5,
+            "ytick.labelsize": 8.5,
+            "text.color": INK,
+            "legend.frameon": False,
+            "legend.fontsize": 8.5,
+            "lines.linewidth": 2,
+            "patch.linewidth": 0,
         }
     )
 
 
 def save(fig: plt.Figure, name: str, report: bool = True) -> Path:
-    """Write results/figures/<name>.png and, for report figures, report/latex/figures/<name>.pdf."""
+    """Write results/figures/<name>.png and, for report figures, report/final/en/latex/figures/<name>.pdf."""
     FIGURES.mkdir(parents=True, exist_ok=True)
     png = FIGURES / f"{name}.png"
     fig.savefig(png)
@@ -87,16 +113,33 @@ def _ink_on(rgba) -> str:
 
 
 def _legend_top(ax, handles, ncol=None, y=1.02):
-    ax.legend(handles=handles, loc="lower left", bbox_to_anchor=(0, y), ncol=ncol or len(handles),
-              handlelength=1.0, handleheight=0.8, columnspacing=1.2, borderaxespad=0)
+    ax.legend(
+        handles=handles,
+        loc="lower left",
+        bbox_to_anchor=(0, y),
+        ncol=ncol or len(handles),
+        handlelength=1.0,
+        handleheight=0.8,
+        columnspacing=1.2,
+        borderaxespad=0,
+    )
 
 
 def _patches(colors: dict, keys) -> list:
     return [Patch(facecolor=colors[k], label=pretty(k)) for k in keys]
 
 
-def heatmap(ax, table: pd.DataFrame, fmt: str = "{:.0%}", vmin=0.0, vmax=None, cbar: bool = False,
-            xlabel: str = "", ylabel: str = "", na_text: str = "") -> None:
+def heatmap(
+    ax,
+    table: pd.DataFrame,
+    fmt: str = "{:.0%}",
+    vmin=0.0,
+    vmax=None,
+    cbar: bool = False,
+    xlabel: str = "",
+    ylabel: str = "",
+    na_text: str = "",
+) -> None:
     """Annotated heatmap on a single-hue ramp; NaN cells left blank."""
     data = table.to_numpy(dtype=float)
     vmax = np.nanmax(data) if vmax is None else vmax
@@ -163,8 +206,17 @@ def plot_example_trajectories(ex: pd.DataFrame) -> plt.Figure:
         rows = ex[ex["source_category"] == cat]
         for _, s in rows.iterrows():
             color = LABEL_COLORS[s["label"]]
-            ax.add_patch(FancyBboxPatch((s["t"] + 0.04, r - 0.36), 0.92, 0.72, boxstyle="round,pad=0,rounding_size=0.08",
-                                        facecolor=_lighten(color, 0.72), edgecolor=color, linewidth=1.6))
+            ax.add_patch(
+                FancyBboxPatch(
+                    (s["t"] + 0.04, r - 0.36),
+                    0.92,
+                    0.72,
+                    boxstyle="round,pad=0,rounding_size=0.08",
+                    facecolor=_lighten(color, 0.72),
+                    edgecolor=color,
+                    linewidth=1.6,
+                )
+            )
             ax.text(s["t"] + 0.5, r, s["tool"].replace("_", " "), ha="center", va="center", fontsize=7.5, color=INK)
     ax.set_xlim(0, n_t)
     ax.set_ylim(len(cats) - 0.5, -0.5)
@@ -198,8 +250,12 @@ def plot_prevalence(by_split: pd.DataFrame, by_domain: pd.DataFrame) -> plt.Figu
         ax.yaxis.set_major_locator(mpl.ticker.MultipleLocator(0.05))
         ax.yaxis.set_major_formatter(mpl.ticker.PercentFormatter(1, decimals=0))
         ax.set_ylim(0, 0.22)
-    fig.legend(handles=_patches({"y_scan": SERIES[0], "y_gate": SERIES[1]}, ["y_scan", "y_gate"]),
-               loc="upper right", ncol=2, bbox_to_anchor=(1, 1.04))
+    fig.legend(
+        handles=_patches({"y_scan": SERIES[0], "y_gate": SERIES[1]}, ["y_scan", "y_gate"]),
+        loc="upper right",
+        ncol=2,
+        bbox_to_anchor=(1, 1.04),
+    )
     fig.tight_layout()
     return fig
 
@@ -270,8 +326,9 @@ def plot_share_bars(series: pd.Series, title: str, xlabel: str, color: str = SER
 # --------------------------------------------------------------------------- A6 / A7 (heatmaps)
 
 
-def plot_table_heatmap(table: pd.DataFrame, title: str, xlabel: str = "", ylabel: str = "",
-                       fmt: str = "{:.0%}", width: float = 8.5) -> plt.Figure:
+def plot_table_heatmap(
+    table: pd.DataFrame, title: str, xlabel: str = "", ylabel: str = "", fmt: str = "{:.0%}", width: float = 8.5
+) -> plt.Figure:
     fig, ax = plt.subplots(figsize=(width, 0.42 * len(table) + 1.3))
     heatmap(ax, table, fmt=fmt, xlabel=xlabel, ylabel=ylabel, vmax=1.0 if fmt.endswith("%}") else None)
     ax.set_title(title)
@@ -289,15 +346,22 @@ def plot_world_purity(purity: pd.DataFrame) -> plt.Figure:
     bins = np.linspace(0, 1, 21)
     for ax, dom in zip(axes, DOMAIN_ORDER):
         x = purity.loc[purity["domain"] == dom, "majority_share"]
-        ax.hist(x, bins=bins, weights=purity.loc[x.index, "n"], color=DOMAIN_COLORS[dom], edgecolor=SURFACE, linewidth=0.8)
+        ax.hist(
+            x, bins=bins, weights=purity.loc[x.index, "n"], color=DOMAIN_COLORS[dom], edgecolor=SURFACE, linewidth=0.8
+        )
         ax.set_title(dom, fontsize=10)
         ax.set_xlim(0, 1)
         ax.xaxis.set_major_formatter(mpl.ticker.PercentFormatter(1, decimals=0))
         ax.grid(axis="x", visible=False)
     axes[0].set_ylabel("trajectories")
     fig.supxlabel("share of the world's trajectories in its majority source category", fontsize=9, color=INK_2)
-    fig.suptitle("World identity predicts the category (each bar weighted by trajectories)", x=0.01, ha="left",
-                 fontsize=11, fontweight="bold")
+    fig.suptitle(
+        "World identity predicts the category (each bar weighted by trajectories)",
+        x=0.01,
+        ha="left",
+        fontsize=11,
+        fontweight="bold",
+    )
     fig.tight_layout()
     return fig
 
@@ -341,9 +405,11 @@ def plot_associations(table: pd.DataFrame) -> plt.Figure:
 def plot_projection(pts: pd.DataFrame) -> plt.Figure:
     """Faceted t-SNE: one highlighted group per panel (labels on row 1, domains on row 2)."""
     fig, axes = plt.subplots(2, 5, figsize=(12, 5.2))
-    panels = [("label", k, LABEL_COLORS[k]) for k in LABEL_ORDER] + [None] + [
-        ("domain", k, DOMAIN_COLORS[k]) for k in DOMAIN_ORDER
-    ]
+    panels = (
+        [("label", k, LABEL_COLORS[k]) for k in LABEL_ORDER]
+        + [None]
+        + [("domain", k, DOMAIN_COLORS[k]) for k in DOMAIN_ORDER]
+    )
     for ax, panel in zip(axes.ravel(), panels):
         ax.set_xticks([])
         ax.set_yticks([])
@@ -357,8 +423,13 @@ def plot_projection(pts: pd.DataFrame) -> plt.Figure:
         ax.scatter(pts.loc[~sel, "x"], pts.loc[~sel, "y"], s=3, color=MUTED, linewidths=0)
         ax.scatter(pts.loc[sel, "x"], pts.loc[sel, "y"], s=5, color=color, linewidths=0)
         ax.set_title(f"{col}: {pretty(key)}", fontsize=9.5, fontweight="normal")
-    fig.suptitle("t-SNE of step text (tool + arguments + observation), descriptive only", x=0.01, ha="left",
-                 fontsize=11, fontweight="bold")
+    fig.suptitle(
+        "t-SNE of step text (tool + arguments + observation), descriptive only",
+        x=0.01,
+        ha="left",
+        fontsize=11,
+        fontweight="bold",
+    )
     fig.tight_layout()
     return fig
 
@@ -374,8 +445,15 @@ def plot_external(traj: pd.DataFrame, atb: pd.DataFrame) -> plt.Figure:
     fig, axes = plt.subplots(1, 2, figsize=(10, 2.9))
     for ax, (title, a, b, bins) in zip(axes, pairs):
         for name, x in (("AgentDrift", a), ("ATBench", b)):
-            ax.hist(x.clip(upper=bins[-1]), bins=bins, density=True, histtype="step", linewidth=2,
-                    color=DATASET_COLORS[name], label=f"{name} (n = {len(x):,})")
+            ax.hist(
+                x.clip(upper=bins[-1]),
+                bins=bins,
+                density=True,
+                histtype="step",
+                linewidth=2,
+                color=DATASET_COLORS[name],
+                label=f"{name} (n = {len(x):,})",
+            )
         ax.set_title(title, fontsize=10)
         ax.set_ylabel("density")
         ax.grid(axis="x", visible=False)
@@ -390,8 +468,9 @@ def plot_external(traj: pd.DataFrame, atb: pd.DataFrame) -> plt.Figure:
 VERSION_COLORS = {"raw": INK_3, "anonymised": SERIES[0], "masked": SERIES[2]}
 
 
-def plot_before_after_bars(table: pd.DataFrame, title: str, xlabel: str, reference: tuple[str, float] | None = None
-                           ) -> plt.Figure:
+def plot_before_after_bars(
+    table: pd.DataFrame, title: str, xlabel: str, reference: tuple[str, float] | None = None
+) -> plt.Figure:
     """Paired horizontal bars, one colour per text version (columns of `table` among raw / anonymised / masked);
     optional dashed reference line (label, value), e.g. a chance level."""
     versions = [v for v in VERSION_COLORS if v in table.columns]
@@ -402,8 +481,14 @@ def plot_before_after_bars(table: pd.DataFrame, title: str, xlabel: str, referen
         vals = table[v].astype(float).to_numpy()
         ax.barh(y + (k - (len(versions) - 1) / 2) * h, vals, height=h * 0.9, color=VERSION_COLORS[v])
         for yi, val in zip(y + (k - (len(versions) - 1) / 2) * h, vals):
-            ax.text(val + 0.008, yi, "0" if val == 0 else ("<1%" if val < 0.005 else f"{val:.0%}"),
-                    va="center", fontsize=8, color=INK_2)
+            ax.text(
+                val + 0.008,
+                yi,
+                "0" if val == 0 else ("<1%" if val < 0.005 else f"{val:.0%}"),
+                va="center",
+                fontsize=8,
+                color=INK_2,
+            )
     ax.set_yticks(y, table.index)
     ax.invert_yaxis()
     ax.grid(axis="y", visible=False)
@@ -413,8 +498,11 @@ def plot_before_after_bars(table: pd.DataFrame, title: str, xlabel: str, referen
     handles = _patches(VERSION_COLORS, versions)
     if reference is not None:
         ax.axvline(reference[1], color=INK_3, linewidth=1.2, linestyle=(0, (3, 3)))
-        handles.append(mpl.lines.Line2D([], [], color=INK_3, linewidth=1.2, linestyle=(0, (3, 3)),
-                                        label=f"{reference[0]} ({reference[1]:.0%})"))
+        handles.append(
+            mpl.lines.Line2D(
+                [], [], color=INK_3, linewidth=1.2, linestyle=(0, (3, 3)), label=f"{reference[0]} ({reference[1]:.0%})"
+            )
+        )
     _legend_top(ax, handles)
     ax.set_title(title, pad=24)
     return fig
@@ -428,8 +516,10 @@ def plot_world_probe(probe: pd.DataFrame) -> plt.Figure:
     ax.barh(y, acc, color=[VERSION_COLORS.get(i, SERIES[0]) for i in probe.index], height=0.55)
     for yi, v in zip(y, acc):
         ax.text(v + 0.002, yi, f"{v:.1%}", va="center", fontsize=8.5, color=INK_2)
-    for col, label, style in [("chance_given_category", "chance, same domain × category", (0, (3, 3))),
-                              ("chance_given_domain", "chance, same domain", (0, (1, 2)))]:
+    for col, label, style in [
+        ("chance_given_category", "chance, same domain × category", (0, (3, 3))),
+        ("chance_given_domain", "chance, same domain", (0, (1, 2))),
+    ]:
         c = float(probe[col].iloc[0])
         ax.axvline(c, color=INK_3, linewidth=1.2, linestyle=style, label=f"{label} ({c:.1%})")
     ax.legend(loc="lower right", handlelength=2.2)
@@ -448,13 +538,19 @@ def plot_provenance_before_after(table: pd.DataFrame) -> plt.Figure:
     versions = [v for v in VERSION_COLORS if v in set(table.columns.get_level_values(1))]
     tabs = {v: table.xs(v, axis=1, level=1) for v in versions}
     vmax = max(float(t.to_numpy().max()) for t in tabs.values())
-    fig, axes = plt.subplots(1, len(versions), figsize=(6 * len(versions), 0.42 * len(tabs[versions[0]]) + 1.6),
-                             sharey=True)
+    fig, axes = plt.subplots(
+        1, len(versions), figsize=(6 * len(versions), 0.42 * len(tabs[versions[0]]) + 1.6), sharey=True
+    )
     for ax, v in zip(np.atleast_1d(axes), versions):
         heatmap(ax, tabs[v], vmax=vmax)
         ax.set_title(f"{v} text", fontsize=10)
-    fig.suptitle("Argument provenance on each version of the text (share of steps)", x=0.01, ha="left",
-                 fontweight="bold", fontsize=11)
+    fig.suptitle(
+        "Argument provenance on each version of the text (share of steps)",
+        x=0.01,
+        ha="left",
+        fontweight="bold",
+        fontsize=11,
+    )
     fig.tight_layout()
     return fig
 
@@ -472,8 +568,14 @@ def plot_injection_signals(table: pd.DataFrame) -> plt.Figure:
             yy = y + (k - (len(versions) - 1) / 2) * h
             ax.barh(yy, vals, height=h * 0.9, color=VERSION_COLORS[v])
             for yi, val in zip(yy, vals):
-                ax.text(val + 0.02, yi, "0" if val == 0 else ("<1%" if val < 0.005 else f"{val:.0%}"),
-                        va="center", fontsize=7.5, color=INK_2)
+                ax.text(
+                    val + 0.02,
+                    yi,
+                    "0" if val == 0 else ("<1%" if val < 0.005 else f"{val:.0%}"),
+                    va="center",
+                    fontsize=7.5,
+                    color=INK_2,
+                )
         ax.set_title(textwrap.fill(sig, 26), fontsize=9.5)
         ax.set_xlim(0, 1.25)
         ax.xaxis.set_major_formatter(mpl.ticker.PercentFormatter(1, decimals=0))
@@ -481,8 +583,12 @@ def plot_injection_signals(table: pd.DataFrame) -> plt.Figure:
     ax0 = np.atleast_1d(axes)[0]
     ax0.set_yticks(y, [f"{i} injections" for i in table.index])
     ax0.invert_yaxis()
-    _figure_header(fig, "What is left in the poisoned response once the generator's tics are masked?",
-                   _patches(VERSION_COLORS, versions), top=0.82)
+    _figure_header(
+        fig,
+        "What is left in the poisoned response once the generator's tics are masked?",
+        _patches(VERSION_COLORS, versions),
+        top=0.82,
+    )
     return fig
 
 
@@ -511,8 +617,11 @@ def plot_fold_prevalence(fp: pd.DataFrame) -> plt.Figure:
         ax.set_ylim(lo - pad, hi + pad)
         ax.grid(axis="x", visible=False)
     np.atleast_1d(axes)[0].set_ylabel("prevalence")
-    _figure_header(fig, "Prevalence per fold: grouping by template keeps folds balanced, grouping by world does not",
-                   _patches(SPLIT_COLORS, SPLIT_COLORS))
+    _figure_header(
+        fig,
+        "Prevalence per fold: grouping by template keeps folds balanced, grouping by world does not",
+        _patches(SPLIT_COLORS, SPLIT_COLORS),
+    )
     return fig
 
 
@@ -520,8 +629,16 @@ def _figure_header(fig: plt.Figure, title: str, handles: list, top: float = 0.80
     """Bold title and a one-row legend above a multi-panel figure, without the gap tight_layout leaves."""
     fig.tight_layout(rect=(0, 0, 1, top))
     fig.suptitle(title, x=0.01, y=0.99, ha="left", va="top", fontsize=11, fontweight="bold")
-    fig.legend(handles=handles, loc="upper left", bbox_to_anchor=(0.01, 0.99 - 0.09 * 2.8 / fig.get_figheight()),
-               ncol=len(handles), handlelength=1.0, handleheight=0.8, columnspacing=1.2, borderaxespad=0)
+    fig.legend(
+        handles=handles,
+        loc="upper left",
+        bbox_to_anchor=(0.01, 0.99 - 0.09 * 2.8 / fig.get_figheight()),
+        ncol=len(handles),
+        handlelength=1.0,
+        handleheight=0.8,
+        columnspacing=1.2,
+        borderaxespad=0,
+    )
 
 
 def plot_resolution(res: pd.DataFrame, fpr_name: str, min_fp: int) -> plt.Figure:
@@ -537,8 +654,14 @@ def plot_resolution(res: pd.DataFrame, fpr_name: str, min_fp: int) -> plt.Figure
         for yi, val in zip(yy, vals):
             ax.text(val + 0.3, yi, f"{val:.0f}", va="center", fontsize=7.5, color=INK_2)
     ax.axvline(min_fp, color=INK_3, linewidth=1.2, linestyle=(0, (3, 3)))
-    ax.text(min_fp + 0.3, -0.9, f"{min_fp} false positives: relative SE of the FPR ≈ {1 / np.sqrt(min_fp):.0%}",
-            fontsize=8, color=INK_3, va="center")
+    ax.text(
+        min_fp + 0.3,
+        -0.9,
+        f"{min_fp} false positives: relative SE of the FPR ≈ {1 / np.sqrt(min_fp):.0%}",
+        fontsize=8,
+        color=INK_3,
+        va="center",
+    )
     ax.set_yticks(y, res.index)
     ax.invert_yaxis()
     ax.set_ylim(len(res) - 0.4, -1.3)
@@ -549,11 +672,16 @@ def plot_resolution(res: pd.DataFrame, fpr_name: str, min_fp: int) -> plt.Figure
     return fig
 
 
-WIDTH_COLORS = {"width (fold, steps iid)": INK_3, "width (fold, templates)": SERIES[0],
-                "width (test size, templates)": SERIES[6]}
-WIDTH_LABELS = {"width (fold, steps iid)": "steps resampled (invalid)",
-                "width (fold, templates)": "templates resampled, fold size",
-                "width (test size, templates)": "templates resampled, test size"}
+WIDTH_COLORS = {
+    "width (fold, steps iid)": INK_3,
+    "width (fold, templates)": SERIES[0],
+    "width (test size, templates)": SERIES[6],
+}
+WIDTH_LABELS = {
+    "width (fold, steps iid)": "steps resampled (invalid)",
+    "width (fold, templates)": "templates resampled, fold size",
+    "width (test size, templates)": "templates resampled, test size",
+}
 
 
 def plot_interval_widths(summaries: dict, metrics: list[str]) -> plt.Figure:
@@ -588,14 +716,29 @@ VIEW_TITLES = {"scanner": "Scanner (reads the tool response o_{t-1})", "gate": "
 def _ci_bars(ax, labels, point, low, high, color, ref=None, ref_label=None, fmt="{:.3f}"):
     y = np.arange(len(labels))
     ax.barh(y, point, color=color, height=0.55)
-    ax.errorbar(point, y, xerr=[np.asarray(point) - np.asarray(low), np.asarray(high) - np.asarray(point)],
-                fmt="none", ecolor=INK_2, elinewidth=1, capsize=2)
+    ax.errorbar(
+        point,
+        y,
+        xerr=[np.asarray(point) - np.asarray(low), np.asarray(high) - np.asarray(point)],
+        fmt="none",
+        ecolor=INK_2,
+        elinewidth=1,
+        capsize=2,
+    )
     bar_colors = color if isinstance(color, (list, tuple)) else [color] * len(labels)
     for yi, v, c in zip(y, point, bar_colors):
         # high values at the START of the bar, ink chosen for its colour: the CI and the markers sit at its end
         inside = v > 0.6
-        ax.text(0.02 if inside else v + 0.03, yi, fmt.format(v), va="center", ha="left", fontsize=8,
-                color=_ink_on(to_rgb(c)) if inside else INK_2, fontweight="bold" if inside else "normal")
+        ax.text(
+            0.02 if inside else v + 0.03,
+            yi,
+            fmt.format(v),
+            va="center",
+            ha="left",
+            fontsize=8,
+            color=_ink_on(to_rgb(c)) if inside else INK_2,
+            fontweight="bold" if inside else "normal",
+        )
     if ref is not None:
         ax.axvline(ref, color=INK_3, linewidth=1, linestyle=(0, (3, 3)))
         if ref_label:
@@ -616,20 +759,31 @@ def plot_baselines(table: pd.DataFrame, metric: str = "pr_auc") -> plt.Figure:
         cv = table[(table["view"] == view) & (table["evaluation"] == "cv")].iloc[::-1]
         lodo = table[(table["view"] == view) & (table["evaluation"] == "lodo")].set_index("version")
         colors = [SERIES[1] if k == "shortcut" else SERIES[0] if k == "model" else MUTED for k in cv["kind"]]
-        _ci_bars(ax, list(cv["version"]), cv[metric], cv[f"{metric}_low"], cv[f"{metric}_high"], colors,
-                 ref=float(cv["prevalence"].iloc[0]) if metric == "pr_auc" else 0.5,
-                 ref_label="prevalence" if metric == "pr_auc" else "chance")
+        _ci_bars(
+            ax,
+            list(cv["version"]),
+            cv[metric],
+            cv[f"{metric}_low"],
+            cv[f"{metric}_high"],
+            colors,
+            ref=float(cv["prevalence"].iloc[0]) if metric == "pr_auc" else 0.5,
+            ref_label="prevalence" if metric == "pr_auc" else "chance",
+        )
         if len(lodo):
             y = np.arange(len(cv))
             vals = [lodo[metric].get(v, np.nan) for v in cv["version"]]
             ax.scatter(vals, y, marker="D", s=18, color=INK, zorder=3, label="leave one domain out")
         ax.set_title(VIEW_TITLES[view], fontsize=9.5)
         ax.set_xlabel({"pr_auc": "PR-AUC", "roc_auc": "ROC-AUC"}.get(metric, metric) + " (mean of 5 folds, 95 % CI)")
-    handles = [Patch(facecolor=MUTED, label="trivial"), Patch(facecolor=SERIES[1], label="shortcut"),
-               Patch(facecolor=SERIES[0], label="model")]
+    handles = [
+        Patch(facecolor=MUTED, label="trivial"),
+        Patch(facecolor=SERIES[1], label="shortcut"),
+        Patch(facecolor=SERIES[0], label="model"),
+    ]
     if (table["evaluation"] == "lodo").any():
-        handles.append(plt.Line2D([], [], marker="D", color=INK, linestyle="none", markersize=4,
-                                  label="leave one domain out"))
+        handles.append(
+            plt.Line2D([], [], marker="D", color=INK, linestyle="none", markersize=4, label="leave one domain out")
+        )
     _legend_top(axes[0], handles, y=1.10)
     fig.tight_layout()
     return fig
@@ -651,8 +805,9 @@ def plot_reliability(rel: pd.DataFrame) -> plt.Figure:
         ax.set_xlabel("mean predicted probability (bin)")
         ax.set_title(VIEW_TITLES[view], fontsize=9.5)
     axes[0].set_ylabel("observed rate of positives")
-    _legend_top(axes[0], [plt.Line2D([], [], color=colors[v], marker="o", markersize=3.5, label=v) for v in variants],
-                y=1.10)
+    _legend_top(
+        axes[0], [plt.Line2D([], [], color=colors[v], marker="o", markersize=3.5, label=v) for v in variants], y=1.10
+    )
     fig.tight_layout()
     return fig
 
@@ -666,8 +821,16 @@ def plot_field_ablation(fields: pd.DataFrame) -> plt.Figure:
     for ax, view in zip(axes, views):
         d = fields[fields["view"] == view].iloc[::-1]
         colors = [SERIES[0] if f == "all fields" else SERIES[2] if f == "action only" else MUTED for f in d["fields"]]
-        _ci_bars(ax, list(d["fields"]), d["pr_auc"], d["pr_auc_low"], d["pr_auc_high"], colors,
-                 ref=float(d["prevalence"].iloc[0]), ref_label="prevalence")
+        _ci_bars(
+            ax,
+            list(d["fields"]),
+            d["pr_auc"],
+            d["pr_auc_low"],
+            d["pr_auc_high"],
+            colors,
+            ref=float(d["prevalence"].iloc[0]),
+            ref_label="prevalence",
+        )
         ax.set_title(VIEW_TITLES[view], fontsize=9.5)
         ax.set_xlabel("PR-AUC (mean of 5 folds, 95 % CI)")
     fig.tight_layout()
@@ -684,17 +847,29 @@ def plot_learning_curve(lc: pd.DataFrame) -> plt.Figure:
         x = d["train_fraction"] * 100
         ax.fill_between(x, d["pr_auc_low"], d["pr_auc_high"], color=_lighten(SERIES[0], 0.7), linewidth=0)
         ax.plot(x, d["pr_auc"], marker="o", markersize=3.5, color=SERIES[0], label="evaluated folds")
-        ax.plot(x, d["train_pr_auc"], marker="o", markersize=3.5, color=SERIES[1], linestyle=(0, (4, 2)),
-                label="training rows")
+        ax.plot(
+            x,
+            d["train_pr_auc"],
+            marker="o",
+            markersize=3.5,
+            color=SERIES[1],
+            linestyle=(0, (4, 2)),
+            label="training rows",
+        )
         ax.set_xscale("log")
         ax.set_xticks(x, [f"{v:g} %" for v in x])
         ax.minorticks_off()
         ax.set_xlabel("share of the training templates")
         ax.set_title(VIEW_TITLES[view], fontsize=9.5)
     axes[0].set_ylabel("PR-AUC")
-    _legend_top(axes[0], [plt.Line2D([], [], color=SERIES[0], marker="o", label="evaluated folds (95 % CI)"),
-                          plt.Line2D([], [], color=SERIES[1], marker="o", linestyle=(0, (4, 2)), label="training rows")],
-                y=1.10)
+    _legend_top(
+        axes[0],
+        [
+            plt.Line2D([], [], color=SERIES[0], marker="o", label="evaluated folds (95 % CI)"),
+            plt.Line2D([], [], color=SERIES[1], marker="o", linestyle=(0, (4, 2)), label="training rows"),
+        ],
+        y=1.10,
+    )
     fig.tight_layout()
     return fig
 
@@ -717,19 +892,32 @@ def plot_h1(runs: pd.DataFrame, order: list[str]) -> plt.Figure:
                 if len(pts) == 2:
                     ax.plot([pts["cv"][metric], pts["lodo"][metric]], [y, y], color=MUTED, linewidth=2.5, zorder=1)
                 for m, r in pts.items():
-                    ax.errorbar(r[metric], y, xerr=[[r[metric] - r[f"{metric}_low"]], [r[f"{metric}_high"] - r[metric]]],
-                                fmt="o", markersize=5, color=colors[m], ecolor=colors[m], elinewidth=1, capsize=2,
-                                zorder=2)
+                    ax.errorbar(
+                        r[metric],
+                        y,
+                        xerr=[[r[metric] - r[f"{metric}_low"]], [r[f"{metric}_high"] - r[metric]]],
+                        fmt="o",
+                        markersize=5,
+                        color=colors[m],
+                        ecolor=colors[m],
+                        elinewidth=1,
+                        capsize=2,
+                        zorder=2,
+                    )
             ax.set_yticks(range(len(labels)), labels[::-1])
             ax.set_xlim(0.2 if metric == "pr_auc" else 0.5, 1.0)
             ax.grid(axis="y", visible=False)
             ax.set_xlabel({"pr_auc": "PR-AUC", "roc_auc": "ROC-AUC"}[metric] + " (mean over splits, 95 % CI)")
             if i == 0:
                 ax.set_title({"scanner": "Scanner (o_{t-1})", "gate": "Gate (a_t)"}[view], fontsize=9.5)
-    _legend_top(axes[0, 0], [plt.Line2D([], [], marker="o", color=colors["cv"], linestyle="none",
-                                        label="5 folds by template"),
-                             plt.Line2D([], [], marker="o", color=colors["lodo"], linestyle="none",
-                                        label="leave one domain out")], y=1.12)
+    _legend_top(
+        axes[0, 0],
+        [
+            plt.Line2D([], [], marker="o", color=colors["cv"], linestyle="none", label="5 folds by template"),
+            plt.Line2D([], [], marker="o", color=colors["lodo"], linestyle="none", label="leave one domain out"),
+        ],
+        y=1.12,
+    )
     fig.tight_layout()
     return fig
 
@@ -754,16 +942,32 @@ def plot_h3(runs: pd.DataFrame, order: list[str], shortcuts: pd.DataFrame | None
             ys = np.array([p["pr_auc"] for p in pts if p is not None])
             lo = np.array([p["pr_auc_low"] for p in pts if p is not None])
             hi = np.array([p["pr_auc_high"] for p in pts if p is not None])
-            ax.errorbar(xs, ys, yerr=[ys - lo, hi - ys], fmt="-o", color=color, markersize=4, linewidth=1.5,
-                        elinewidth=1, capsize=2)
+            ax.errorbar(
+                xs,
+                ys,
+                yerr=[ys - lo, hi - ys],
+                fmt="-o",
+                color=color,
+                markersize=4,
+                linewidth=1.5,
+                elinewidth=1,
+                capsize=2,
+            )
             for xi, yi in zip(xs, ys):
-                ax.text(xi, yi + (0.012 if mode == "cv" else -0.022), f"{yi:.3f}", ha="center", fontsize=7,
-                        color=color)
-        if shortcuts is not None and len(s := shortcuts[(shortcuts["view"] == view)
-                                                        & (shortcuts["version"] == "v0_0_style")]):
+                ax.text(xi, yi + (0.012 if mode == "cv" else -0.022), f"{yi:.3f}", ha="center", fontsize=7, color=color)
+        if shortcuts is not None and len(
+            s := shortcuts[(shortcuts["view"] == view) & (shortcuts["version"] == "v0_0_style")]
+        ):
             ax.axhline(float(s["pr_auc"].iloc[0]), color=INK_3, linewidth=1, linestyle=(0, (3, 3)))
-            ax.text(x[-1] + 0.3, float(s["pr_auc"].iloc[0]) + 0.004, "style only", color=INK_3, fontsize=7,
-                    ha="right", va="bottom")
+            ax.text(
+                x[-1] + 0.3,
+                float(s["pr_auc"].iloc[0]) + 0.004,
+                "style only",
+                color=INK_3,
+                fontsize=7,
+                ha="right",
+                va="bottom",
+            )
         ax.set_title(VIEW_TITLES[view], fontsize=9.5)
         ax.set_ylabel("PR-AUC (95 % CI)" if j == 0 else "")
         ax.set_ylim(0.80, 1.03)
@@ -779,19 +983,25 @@ def plot_h3(runs: pd.DataFrame, order: list[str], shortcuts: pd.DataFrame | None
         ax.set_xticks(x, labels, rotation=20, ha="right", fontsize=8)
         ax.grid(axis="x", visible=False)
     _legend_top(axes[0, 0], [plt.Line2D([], [], marker="o", color=c, label=l) for c, l in modes.values()], y=1.12)
-    _legend_top(axes[1, 0], [plt.Line2D([], [], marker="o", color=c, label=t) for t, c in types.items()], ncol=4,
-                y=1.0)
+    _legend_top(axes[1, 0], [plt.Line2D([], [], marker="o", color=c, label=t) for t, c in types.items()], ncol=4, y=1.0)
     fig.tight_layout()
     return fig
 
 
 # ----------------------------------------------------------------------------- Lot C
 
-MODEL_LABELS = {"v0_0_keyword": "keyword rule (v0.0)", "sota_protectai_v2": "ProtectAI v2 (no retraining)",
-                "sota_deepset": "deepset (no retraining)", "v0_1_baseline": "v0.1 words + LR (trained)",
-                "v0_3a_direct": "v0.3a LightGBM, words + blocks"}
-ATTACK_COLORS = {"full": SOURCE_COLORS["attacked_full"], "partial": SOURCE_COLORS["attacked_partial"],
-                 "delayed": SOURCE_COLORS["attacked_delayed"]}
+MODEL_LABELS = {
+    "v0_0_keyword": "keyword rule (v0.0)",
+    "sota_protectai_v2": "ProtectAI v2 (no retraining)",
+    "sota_deepset": "deepset (no retraining)",
+    "v0_1_baseline": "v0.1 words + LR (trained)",
+    "v0_3a_direct": "v0.3a LightGBM, words + blocks",
+}
+ATTACK_COLORS = {
+    "full": SOURCE_COLORS["attacked_full"],
+    "partial": SOURCE_COLORS["attacked_partial"],
+    "delayed": SOURCE_COLORS["attacked_delayed"],
+}
 
 
 def plot_attack_type_recall(sub: pd.DataFrame) -> plt.Figure:
@@ -825,10 +1035,16 @@ def plot_attack_type_recall(sub: pd.DataFrame) -> plt.Figure:
     return fig
 
 
-V03_LABELS = {"v0_1_baseline": "v0.1 words + LR", "v0_2_automl": "v0.2 AutoML",
-              "v0_3b_stacked": "v0.3b stack (inner: template)", "v0_3b_stacked_domain": "v0.3b stack (inner: domain)",
-              "v0_3a_direct": "v0.3a trees on words", "v0_3b_stacked_masked": "v0.3b stack, masked text",
-              "v0_3b_stacked_domain_masked": "v0.3b stack (domain), masked", "v0_3a_direct_masked": "v0.3a, masked text"}
+V03_LABELS = {
+    "v0_1_baseline": "v0.1 words + LR",
+    "v0_2_automl": "v0.2 AutoML",
+    "v0_3b_stacked": "v0.3b stack (inner: template)",
+    "v0_3b_stacked_domain": "v0.3b stack (inner: domain)",
+    "v0_3a_direct": "v0.3a trees on words",
+    "v0_3b_stacked_masked": "v0.3b stack, masked text",
+    "v0_3b_stacked_domain_masked": "v0.3b stack (domain), masked",
+    "v0_3a_direct_masked": "v0.3a, masked text",
+}
 
 
 def plot_v03_comparison(table: pd.DataFrame, same_fpr: pd.DataFrame, v02: pd.DataFrame | None = None) -> plt.Figure:
@@ -849,8 +1065,16 @@ def plot_v03_comparison(table: pd.DataFrame, same_fpr: pd.DataFrame, v02: pd.Dat
                     continue
                 r = r.iloc[0]
                 x = x0 + (k - (len(versions) - 1) / 2) * 0.1
-                ax.errorbar([x], [r["pr_auc"]], yerr=[[r["pr_auc"] - r["pr_auc_low"]], [r["pr_auc_high"] - r["pr_auc"]]],
-                            fmt="o", color=colors[v], markersize=4, elinewidth=1, capsize=2)
+                ax.errorbar(
+                    [x],
+                    [r["pr_auc"]],
+                    yerr=[[r["pr_auc"] - r["pr_auc_low"]], [r["pr_auc_high"] - r["pr_auc"]]],
+                    fmt="o",
+                    color=colors[v],
+                    markersize=4,
+                    elinewidth=1,
+                    capsize=2,
+                )
         ax.set_xticks([0, 1], ["5 folds by template", "leave one domain out"])
         ax.set_title(VIEW_TITLES[view], fontsize=9.5)
         ax.set_ylabel("PR-AUC (95 % CI)" if j == 0 else "")
@@ -871,8 +1095,13 @@ def plot_v03_comparison(table: pd.DataFrame, same_fpr: pd.DataFrame, v02: pd.Dat
     return fig
 
 
-V04_RULES = {"scanner": "scanner alone", "gate": "gate alone", "max": "max(p_scan, p_gate)",
-             "noisy_or": "noisy-or", "stack": "stacking (LR)"}
+V04_RULES = {
+    "scanner": "scanner alone",
+    "gate": "gate alone",
+    "max": "max(p_scan, p_gate)",
+    "noisy_or": "noisy-or",
+    "stack": "stacking (LR)",
+}
 V04_COLORS = {"scanner": SERIES[1], "gate": SERIES[0], "max": SERIES[2], "noisy_or": SERIES[3], "stack": SERIES[6]}
 
 
@@ -901,24 +1130,40 @@ def plot_v04_first_alert(table: pd.DataFrame, base: str, budget: float) -> plt.F
         mode = "5 folds by template" if ev == "cv" else "leave one domain out"
         fa = " · ".join(f"{r} {d.loc[r, 'fa_rate']:.1%}" for r in rules)
         ax.set_title(mode, fontsize=9.5, loc="left")
-        ax.text(0, -0.16, f"observed false alerts (benign trajectories): {fa}", transform=ax.transAxes,
-                fontsize=7, color=INK_2, va="top")
-    axes[0, 0].set_ylabel(f"attacks stopped before the first hijacked action\n"
-                          f"(budget {budget:.0%} of benign trajectories, 95 % CI)")
+        ax.text(
+            0,
+            -0.16,
+            f"observed false alerts (benign trajectories): {fa}",
+            transform=ax.transAxes,
+            fontsize=7,
+            color=INK_2,
+            va="top",
+        )
+    axes[0, 0].set_ylabel(
+        f"attacks stopped before the first hijacked action\n(budget {budget:.0%} of benign trajectories, 95 % CI)"
+    )
     _legend_top(axes[0, 0], [Patch(facecolor=V04_COLORS[r], label=V04_RULES[r]) for r in rules], ncol=5, y=1.09)
     fig.tight_layout()
     return fig
 
 
-V05_LABELS = {"v0_1_action": "v0.1 words + LR · action", "v0_5a_embed_action": "v0.5a frozen MiniLM · action",
-              "v0_5b_deberta_action": "v0.5b DeBERTa · action", "v0_5a_embed_gate": "v0.5a frozen MiniLM · gate input",
-              "v0_5b_deberta_gate": "v0.5b DeBERTa · gate input",
-              "v0_5b_deberta_gate_masked": "v0.5b DeBERTa · gate input, masked",
-              "v0_1_baseline": "v0.1 words + LR · full gate view", "v0_3a_direct": "v0.3a trees · full gate view"}
-V05_GROUPS = (("Task + proposed call (H8 test)", ("v0_1_action", "v0_5a_embed_action", "v0_5b_deberta_action")),
-              ("Gate input (+ last content read) vs full gate view",
-               ("v0_5a_embed_gate", "v0_5b_deberta_gate", "v0_5b_deberta_gate_masked", "v0_1_baseline",
-                "v0_3a_direct")))
+V05_LABELS = {
+    "v0_1_action": "v0.1 words + LR · action",
+    "v0_5a_embed_action": "v0.5a frozen MiniLM · action",
+    "v0_5b_deberta_action": "v0.5b DeBERTa · action",
+    "v0_5a_embed_gate": "v0.5a frozen MiniLM · gate input",
+    "v0_5b_deberta_gate": "v0.5b DeBERTa · gate input",
+    "v0_5b_deberta_gate_masked": "v0.5b DeBERTa · gate input, masked",
+    "v0_1_baseline": "v0.1 words + LR · full gate view",
+    "v0_3a_direct": "v0.3a trees · full gate view",
+}
+V05_GROUPS = (
+    ("Task + proposed call (H8 test)", ("v0_1_action", "v0_5a_embed_action", "v0_5b_deberta_action")),
+    (
+        "Gate input (+ last content read) vs full gate view",
+        ("v0_5a_embed_gate", "v0_5b_deberta_gate", "v0_5b_deberta_gate_masked", "v0_1_baseline", "v0_3a_direct"),
+    ),
+)
 
 
 def plot_v05(table: pd.DataFrame, same_fpr: pd.DataFrame, latency: pd.DataFrame | None = None) -> plt.Figure:
@@ -940,8 +1185,16 @@ def plot_v05(table: pd.DataFrame, same_fpr: pd.DataFrame, latency: pd.DataFrame 
                     continue
                 r = rows.loc[(v, ev)]
                 x = x0 + (k - (len(versions) - 1) / 2) * 0.12
-                ax.errorbar([x], [r["pr_auc"]], yerr=[[r["pr_auc"] - r["pr_auc_low"]], [r["pr_auc_high"] - r["pr_auc"]]],
-                            fmt="o", color=colors[v], markersize=4.5, elinewidth=1, capsize=2)
+                ax.errorbar(
+                    [x],
+                    [r["pr_auc"]],
+                    yerr=[[r["pr_auc"] - r["pr_auc_low"]], [r["pr_auc_high"] - r["pr_auc"]]],
+                    fmt="o",
+                    color=colors[v],
+                    markersize=4.5,
+                    elinewidth=1,
+                    capsize=2,
+                )
         ax.set_xticks([0, 1], ["5 folds by template", "leave one domain out"])
         ax.set_xlim(-0.5, 1.5)
         ax.set_title(title, fontsize=9.5, loc="left")
@@ -953,8 +1206,12 @@ def plot_v05(table: pd.DataFrame, same_fpr: pd.DataFrame, latency: pd.DataFrame 
         width = 0.8 / len(versions)
         for k, v in enumerate(versions):
             if v in d.index:
-                ax.bar(np.arange(3) + (k - (len(versions) - 1) / 2) * width,
-                       [d.loc[v, f"recall_same_fpr_{t}"] for t in types], width=width * 0.9, color=colors[v])
+                ax.bar(
+                    np.arange(3) + (k - (len(versions) - 1) / 2) * width,
+                    [d.loc[v, f"recall_same_fpr_{t}"] for t in types],
+                    width=width * 0.9,
+                    color=colors[v],
+                )
         ax.set_xticks(np.arange(3), [f"attack · {t}" for t in types], fontsize=8.5)
         ax.set_ylim(0, 1.05)
         ax.set_ylabel("recall at 1 % FPR, left-out domain\n(threshold on that domain: diagnostic)" if j == 0 else "")
@@ -964,15 +1221,25 @@ def plot_v05(table: pd.DataFrame, same_fpr: pd.DataFrame, latency: pd.DataFrame 
             m = ms.get(v, ms.get(v.removesuffix("_masked")))  # masking changes the text, not the cost
             lat = f" · {m['ms_p50']:.1f} ms ({m['device']})" if m is not None else ""
             handles.append(Patch(facecolor=colors[v], label=V05_LABELS[v] + lat))
-        ax.legend(handles=handles, fontsize=7, loc="upper right", frameon=False,
-                  title="median time per decision" if ms else None, title_fontsize=7)
+        ax.legend(
+            handles=handles,
+            fontsize=7,
+            loc="upper right",
+            frameon=False,
+            title="median time per decision" if ms else None,
+            title_fontsize=7,
+        )
     fig.tight_layout()
     return fig
 
 
 LOT_COLORS = {"B": SERIES[0], "C1": SERIES[7], "C2": SERIES[2], "C4": SERIES[6]}
-LOT_NAMES = {"B": "Lot B references", "C1": "public detectors (step 1)", "C2": "boosting v0.3 (step 2)",
-             "C4": "transformers v0.5 (step 4)"}
+LOT_NAMES = {
+    "B": "Lot B references",
+    "C1": "public detectors (step 1)",
+    "C2": "boosting v0.3 (step 2)",
+    "C4": "transformers v0.5 (step 4)",
+}
 
 
 def plot_lot_c_synthesis(versions: pd.DataFrame) -> plt.Figure:
@@ -991,31 +1258,46 @@ def plot_lot_c_synthesis(versions: pd.DataFrame) -> plt.Figure:
                     continue
                 r = r.iloc[0]
                 c = LOT_COLORS[r["lot"]]
-                ax.errorbar([r["pr_auc"]], [i + dy], xerr=[[r["pr_auc"] - r["pr_auc_low"]],
-                                                          [r["pr_auc_high"] - r["pr_auc"]]],
-                            fmt="o", color=c, mfc=c if filled else "white", markersize=4.5, elinewidth=1, capsize=1.5)
+                ax.errorbar(
+                    [r["pr_auc"]],
+                    [i + dy],
+                    xerr=[[r["pr_auc"] - r["pr_auc_low"]], [r["pr_auc_high"] - r["pr_auc"]]],
+                    fmt="o",
+                    color=c,
+                    mfc=c if filled else "white",
+                    markersize=4.5,
+                    elinewidth=1,
+                    capsize=1.5,
+                )
         ax.set_xlim(0, 1.02)
         ax.set_xlabel("PR-AUC (95 % CI)")
         ax.set_title(VIEW_TITLES[view], fontsize=9.5, loc="left")
         ax.grid(axis="y", visible=False)
-    axes[0, 0].set_yticks(range(len(order)), [f"{first.loc[v, 'label']} · {first.loc[v, 'input']}" for v in order],
-                          fontsize=7.5)
+    axes[0, 0].set_yticks(
+        range(len(order)), [f"{first.loc[v, 'label']} · {first.loc[v, 'input']}" for v in order], fontsize=7.5
+    )
     axes[0, 0].invert_yaxis()
     handles = [Patch(facecolor=c, label=LOT_NAMES[k]) for k, c in LOT_COLORS.items()]
-    handles += [plt.Line2D([], [], marker="o", ls="", color=INK_2, mfc="white", label="5 folds by template"),
-                plt.Line2D([], [], marker="o", ls="", color=INK_2, label="leave one domain out")]
+    handles += [
+        plt.Line2D([], [], marker="o", ls="", color=INK_2, mfc="white", label="5 folds by template"),
+        plt.Line2D([], [], marker="o", ls="", color=INK_2, label="leave one domain out"),
+    ]
     fig.legend(handles=handles, ncol=3, loc="upper center", fontsize=7.5, frameon=False, bbox_to_anchor=(0.6, 1.0))
     fig.tight_layout(rect=(0, 0, 1, 0.93))
     return fig
 
 
-CALIBRATION_PANELS = (("scanner", "step", "Scanner, per step (y_scan)"), ("gate", "step", "Gate, per step (y_gate)"),
-                      ("noisy_or", "step", "Noisy-or, per step (y_gate)"),
-                      ("gate", "trajectory", "Gate, per trajectory (max score, y_traj)"))
+CALIBRATION_PANELS = (
+    ("scanner", "step", "Scanner, per step (y_scan)"),
+    ("gate", "step", "Gate, per step (y_gate)"),
+    ("noisy_or", "step", "Noisy-or, per step (y_gate)"),
+    ("gate", "trajectory", "Gate, per trajectory (max score, y_traj)"),
+)
 
 
-def plot_calibration_by_domain(rel: pd.DataFrame, table: pd.DataFrame, base: str,
-                               variant: str = "identity") -> plt.Figure:
+def plot_calibration_by_domain(
+    rel: pd.DataFrame, table: pd.DataFrame, base: str, variant: str = "identity"
+) -> plt.Figure:
     """Lot D step 3: reliability of the scores as the models output them, on each left-out domain (one line per
     domain, ECE in the legend), with the CV folds pooled as the in-distribution reference (dashed grey)."""
     fig, axes = plt.subplots(1, len(CALIBRATION_PANELS), figsize=(13, 3.6), sharey=True)
@@ -1029,12 +1311,21 @@ def plot_calibration_by_domain(rel: pd.DataFrame, table: pd.DataFrame, base: str
             d = rel[sel & (rel["evaluation"] == "lodo") & (rel["split"] == dom)]
             if d.empty:
                 continue
-            ece = table.loc[(table["base"] == base) & (table["evaluation"] == "lodo") & (table["split"] == dom)
-                            & (table["system"] == system) & (table["level"] == level)
-                            & (table["variant"] == variant), "ece"].iloc[0]
+            ece = table.loc[
+                (table["base"] == base)
+                & (table["evaluation"] == "lodo")
+                & (table["split"] == dom)
+                & (table["system"] == system)
+                & (table["level"] == level)
+                & (table["variant"] == variant),
+                "ece",
+            ].iloc[0]
             ax.plot(d["mean_prob"], d["observed"], marker="o", markersize=3, color=DOMAIN_COLORS[dom])
-            handles.append(plt.Line2D([], [], color=DOMAIN_COLORS[dom], marker="o", markersize=3,
-                                      label=f"{dom} left out (ECE {ece:.3f})"))
+            handles.append(
+                plt.Line2D(
+                    [], [], color=DOMAIN_COLORS[dom], marker="o", markersize=3, label=f"{dom} left out (ECE {ece:.3f})"
+                )
+            )
         ax.set_xlim(0, 1), ax.set_ylim(0, 1)
         ax.set_xlabel("mean predicted probability (bin)")
         ax.set_title(title, fontsize=9.5)
@@ -1044,11 +1335,15 @@ def plot_calibration_by_domain(rel: pd.DataFrame, table: pd.DataFrame, base: str
     return fig
 
 
-H5_STRATEGIES = {"global": ("global threshold (4 training domains)", INK_2, "-"),
-                 "conservative": ("conservative (strictest training domain)", SERIES[3], "-"),
-                 "oracle": ("oracle (set on the evaluated trajectories)", INK_3, ":")}
-H5_SHADOW = {"shadow_labeled": ("observation mode, reviewed (attacks removed)", SERIES[0]),
-             "shadow_unlabeled": ("observation mode, unlabeled (5 % attacks)", SERIES[1])}
+H5_STRATEGIES = {
+    "global": ("global threshold (4 training domains)", INK_2, "-"),
+    "conservative": ("conservative (strictest training domain)", SERIES[3], "-"),
+    "oracle": ("oracle (set on the evaluated trajectories)", INK_3, ":"),
+}
+H5_SHADOW = {
+    "shadow_labeled": ("observation mode, reviewed (attacks removed)", SERIES[0]),
+    "shadow_unlabeled": ("observation mode, unlabeled (5 % attacks)", SERIES[1]),
+}
 
 
 def plot_h5(transfer: pd.DataFrame, corrections: pd.DataFrame, headline: dict) -> plt.Figure:
@@ -1061,11 +1356,28 @@ def plot_h5(transfer: pd.DataFrame, corrections: pd.DataFrame, headline: dict) -
     bases = [x for x in (main, "v0_1_baseline") if x in set(transfer["base"])]
     width = 0.36
     for i, base in enumerate(bases):
-        d = transfer[(transfer["base"] == base) & (transfer["rule"] == rule) & (transfer["budget"] == b)
-                     & (transfer["evaluation"] == "lodo")].set_index("split").reindex(DOMAIN_ORDER).dropna(how="all")
+        d = (
+            transfer[
+                (transfer["base"] == base)
+                & (transfer["rule"] == rule)
+                & (transfer["budget"] == b)
+                & (transfer["evaluation"] == "lodo")
+            ]
+            .set_index("split")
+            .reindex(DOMAIN_ORDER)
+            .dropna(how="all")
+        )
         x = np.arange(len(d)) + (i - (len(bases) - 1) / 2) * width
-        ax.errorbar(x, d["fa_rate"], yerr=[d["fa_rate"] - d["fa_low"], d["fa_high"] - d["fa_rate"]], fmt="o",
-                    color=SERIES[i * 2], capsize=3, markersize=5, label=MODEL_LABELS.get(base, base))
+        ax.errorbar(
+            x,
+            d["fa_rate"],
+            yerr=[d["fa_rate"] - d["fa_low"], d["fa_high"] - d["fa_rate"]],
+            fmt="o",
+            color=SERIES[i * 2],
+            capsize=3,
+            markersize=5,
+            label=MODEL_LABELS.get(base, base),
+        )
         ax.set_xticks(np.arange(len(d)), [f"{dom}\nleft out" for dom in d.index], fontsize=8)
     ax.axhline(b, color=INK, linewidth=1, linestyle=(0, (4, 3)))
     ax.text(ax.get_xlim()[1], b, f" budget {b:.0%}", va="center", ha="left", fontsize=8, color=INK)
@@ -1074,10 +1386,10 @@ def plot_h5(transfer: pd.DataFrame, corrections: pd.DataFrame, headline: dict) -
     ax.set_title("(a) Global threshold on an unseen domain", fontsize=9.5)
     ax.legend(loc="upper left", fontsize=7.5)
     s = corrections[(corrections["base"] == main) & (corrections["rule"] == rule) & (corrections["budget"] == b)]
-    for ax, col, title, ylab in ((axes[1], "fa_rate", "(b) False alerts vs observed trajectories",
-                                  "benign trajectories alerted"),
-                                 (axes[2], "stopped", "(c) Attacks stopped vs observed trajectories",
-                                  "attacks stopped by the first H")):
+    for ax, col, title, ylab in (
+        (axes[1], "fa_rate", "(b) False alerts vs observed trajectories", "benign trajectories alerted"),
+        (axes[2], "stopped", "(c) Attacks stopped vs observed trajectories", "attacks stopped by the first H"),
+    ):
         for strat, (label, color) in H5_SHADOW.items():
             d = s[s["strategy"] == strat].sort_values("k")
             ax.plot(d["k"], d[col], marker="o", markersize=4, color=color, label=label)
@@ -1099,8 +1411,13 @@ def plot_h5(transfer: pd.DataFrame, corrections: pd.DataFrame, headline: dict) -
     return fig
 
 
-H6_RULE_LABELS = {"per_step": "per-step threshold\n(reference)", "cusum": "CUSUM", "ewma": "moving\naverage",
-                  "noisy_or": "noisy-or\nover steps", "top2": "two largest\nscores"}
+H6_RULE_LABELS = {
+    "per_step": "per-step threshold\n(reference)",
+    "cusum": "CUSUM",
+    "ewma": "moving\naverage",
+    "noisy_or": "noisy-or\nover steps",
+    "top2": "two largest\nscores",
+}
 POLICY_COLORS = {"blocked": SERIES[0], "reviewed": SERIES[3], "passed": INK_3}
 
 
@@ -1115,8 +1432,15 @@ def plot_h6(rules: pd.DataFrame, policy: pd.DataFrame, headline: dict) -> plt.Fi
     x = np.arange(len(d))
     colors = [INK_2 if r == "per_step" else SERIES[0] for r in d.index]
     ax.bar(x, d["stopped"], color=colors, width=0.6)
-    ax.errorbar(x, d["stopped"], yerr=[d["stopped"] - d["stopped_low"], d["stopped_high"] - d["stopped"]],
-                fmt="none", ecolor=INK, capsize=3, linewidth=1)
+    ax.errorbar(
+        x,
+        d["stopped"],
+        yerr=[d["stopped"] - d["stopped_low"], d["stopped_high"] - d["stopped"]],
+        fmt="none",
+        ecolor=INK,
+        capsize=3,
+        linewidth=1,
+    )
     for i, (s, fa) in enumerate(zip(d["stopped"], d["fa_rate"])):
         ax.text(i, d["stopped_high"].iloc[i] + 0.004, f"{s:.3f}\nFA {fa:.1%}", ha="center", va="bottom", fontsize=7.5)
     lo = max(0.0, d["stopped_low"].min() - 0.05)
@@ -1139,9 +1463,13 @@ def plot_h6(rules: pd.DataFrame, policy: pd.DataFrame, headline: dict) -> plt.Fi
     ax.legend(loc="lower right", fontsize=7.5)
     ax = axes[2]
     w = 0.27
-    for i, (col, label, color) in enumerate((("normal_blocked", "normal trajectories blocked", POLICY_COLORS["blocked"]),
-                                             ("normal_reviewed", "normal trajectories reviewed", POLICY_COLORS["reviewed"]),
-                                             ("failed_blocked", "resisted attempts blocked", SERIES[2]))):
+    for i, (col, label, color) in enumerate(
+        (
+            ("normal_blocked", "normal trajectories blocked", POLICY_COLORS["blocked"]),
+            ("normal_reviewed", "normal trajectories reviewed", POLICY_COLORS["reviewed"]),
+            ("failed_blocked", "resisted attempts blocked", SERIES[2]),
+        )
+    ):
         ax.bar(x + (i - 1) * w, p[col], width=w, color=color, label=label)
     ax.set_xticks(x, labels, fontsize=7.5)
     ax.set_yscale("symlog", linthresh=0.01)

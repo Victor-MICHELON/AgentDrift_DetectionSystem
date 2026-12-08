@@ -47,13 +47,21 @@ import optuna
 import pandas as pd
 from scipy import sparse as sp
 from sklearn.base import BaseEstimator, ClassifierMixin
-from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import average_precision_score
 from sklearn.utils.validation import check_is_fitted
 
 from agentdrift.features.provenance import InjectionCuesBlock, ProvenanceBlock
 from agentdrift.features.structural import StructureBlock
 from agentdrift.models.baselines import tfidf_logreg
+from agentdrift.models.common import (
+    PlattCalibrated,
+    best_C,
+    check_covered,
+    fit_platt,
+    inner_scores_by_C,
+    platt_probability,
+    train_early_stopped,
+)
 
 log = logging.getLogger(__name__)
 
@@ -64,30 +72,59 @@ DEFAULT_BLOCKS = {"scanner": ("cues",), "gate": ("structure", "provenance", "cue
 
 
 def lgb_params(p: dict, seed: int, n_jobs: int) -> dict:
-    return {"objective": "binary", "learning_rate": p["learning_rate"], "num_leaves": p["num_leaves"],
-            "min_child_samples": p["min_child_samples"], "feature_fraction": p["feature_fraction"],
-            "bagging_fraction": p["bagging_fraction"], "bagging_freq": 1, "lambda_l2": p["lambda_l2"],
-            "scale_pos_weight": p["scale_pos_weight"], "seed": seed, "deterministic": True,
-            "force_col_wise": True, "num_threads": n_jobs, "verbosity": -1}
+    """LightGBM parameters: the searched or fixed values of `p`, plus the settings shared by every booster."""
+    return {
+        "objective": "binary",
+        "learning_rate": p["learning_rate"],
+        "num_leaves": p["num_leaves"],
+        "min_child_samples": p["min_child_samples"],
+        "feature_fraction": p["feature_fraction"],
+        "bagging_fraction": p["bagging_fraction"],
+        "bagging_freq": 1,
+        "lambda_l2": p["lambda_l2"],
+        "scale_pos_weight": p["scale_pos_weight"],
+        "seed": seed,
+        "deterministic": True,
+        "force_col_wise": True,
+        "num_threads": n_jobs,
+        "verbosity": -1,
+    }
 
 
 def sample(trial: optuna.Trial, balanced: float) -> dict:
-    return {"learning_rate": trial.suggest_float("learning_rate", 0.02, 0.2, log=True),
-            "num_leaves": trial.suggest_int("num_leaves", 7, 63, log=True),
-            "min_child_samples": trial.suggest_int("min_child_samples", 10, 300, log=True),
-            "feature_fraction": trial.suggest_float("feature_fraction", 0.5, 1.0),
-            "bagging_fraction": trial.suggest_float("bagging_fraction", 0.5, 1.0),
-            "lambda_l2": trial.suggest_float("lambda_l2", 1e-3, 10.0, log=True),
-            "scale_pos_weight": trial.suggest_categorical("scale_pos_weight", [1.0, round(balanced, 3)])}
+    """Search space of the v0.3b booster."""
+    return {
+        "learning_rate": trial.suggest_float("learning_rate", 0.02, 0.2, log=True),
+        "num_leaves": trial.suggest_int("num_leaves", 7, 63, log=True),
+        "min_child_samples": trial.suggest_int("min_child_samples", 10, 300, log=True),
+        "feature_fraction": trial.suggest_float("feature_fraction", 0.5, 1.0),
+        "bagging_fraction": trial.suggest_float("bagging_fraction", 0.5, 1.0),
+        "lambda_l2": trial.suggest_float("lambda_l2", 1e-3, 10.0, log=True),
+        "scale_pos_weight": trial.suggest_categorical("scale_pos_weight", [1.0, round(balanced, 3)]),
+    }
 
 
-class StackedBoosting(ClassifierMixin, BaseEstimator):
+# ----------------------------------------------------------------------------- v0.3b: stacked on the v0.1 score
+
+
+class StackedBoosting(PlattCalibrated, ClassifierMixin, BaseEstimator):
     """v0.3b: v0.1 text score (inner out-of-fold) + word-free blocks -> LightGBM, tuned on the inner splits."""
 
-    def __init__(self, view: str | None = None, inner_cv=None, memory: str | None = None,
-                 Cs: tuple[float, ...] = (0.3, 1.0, 3.0, 10.0), blocks: tuple[str, ...] | None = None,
-                 n_trials: int = 30, max_trees: int = 2000, early_stopping: int = 50, monotone_text: bool = True,
-                 text: dict | None = None, seed: int = 42, n_jobs: int = 8):
+    def __init__(
+        self,
+        view: str | None = None,
+        inner_cv=None,
+        memory: str | None = None,
+        Cs: tuple[float, ...] = (0.3, 1.0, 3.0, 10.0),
+        blocks: tuple[str, ...] | None = None,
+        n_trials: int = 30,
+        max_trees: int = 2000,
+        early_stopping: int = 50,
+        monotone_text: bool = True,
+        text: dict | None = None,
+        seed: int = 42,
+        n_jobs: int = 8,
+    ):
         self.view = view
         self.inner_cv = inner_cv
         self.memory = memory
@@ -115,15 +152,16 @@ class StackedBoosting(ClassifierMixin, BaseEstimator):
     def _block_frame(self, X: pd.DataFrame) -> pd.DataFrame:
         """Word-free blocks as a dense named frame. Deterministic per row: nothing fitted (L2)."""
         parts = []
-        for b in self._blocks():
-            block = BLOCK_MAKERS[b](self.view).fit(X.head(1))
+        for name in self._blocks():
+            block = BLOCK_MAKERS[name](self.view).fit(X.head(1))
             m = block.transform(X)
-            parts.append(pd.DataFrame(m.toarray() if sp.issparse(m) else m, columns=block.feature_names_,
-                                      index=X.index))
+            dense = m.toarray() if sp.issparse(m) else m
+            parts.append(pd.DataFrame(dense, columns=block.feature_names_, index=X.index))
         return pd.concat(parts, axis=1) if parts else pd.DataFrame(index=X.index)
 
     def _stack(self, text_score: np.ndarray, blocks: pd.DataFrame) -> pd.DataFrame:
-        return pd.concat([pd.DataFrame({TEXT_FEATURE: text_score}, index=blocks.index), blocks], axis=1)
+        text = pd.DataFrame({TEXT_FEATURE: text_score}, index=blocks.index)
+        return pd.concat([text, blocks], axis=1)
 
     def _text_model(self, C: float):
         return tfidf_logreg(self.view, self.memory, C, "balanced", 2000, self.text)
@@ -132,23 +170,40 @@ class StackedBoosting(ClassifierMixin, BaseEstimator):
 
     def _booster_params(self, p: dict, columns: list[str]) -> dict:
         params = lgb_params(p, self.seed, self.n_jobs)
-        if self.monotone_text:
+        if self.monotone_text:  # a higher text score never lowers the risk: the trees may only modulate it
             params["monotone_constraints"] = [1 if c == TEXT_FEATURE else 0 for c in columns]
         return params
 
     def _inner_boost(self, p: dict, Z: pd.DataFrame, y: np.ndarray) -> tuple[np.ndarray, list[float], list[int]]:
         """Inner out-of-fold booster scores of parameters `p`, the inner PR-AUC and best iteration of each split."""
-        oof, aps, iters = np.full(len(y), np.nan), [], []
+        oof, pr_aucs, iterations = np.full(len(y), np.nan), [], []
         params = self._booster_params(p, list(Z.columns))
         for itr, iva in self.inner_cv:
-            dtr = lgb.Dataset(Z.iloc[itr], y[itr], free_raw_data=False)
-            dva = lgb.Dataset(Z.iloc[iva], y[iva], reference=dtr)
-            bst = lgb.train(params, dtr, num_boost_round=self.max_trees, valid_sets=[dva],
-                            callbacks=[lgb.early_stopping(self.early_stopping, verbose=False)])
-            oof[iva] = bst.predict(Z.iloc[iva], num_iteration=bst.best_iteration, raw_score=True)
-            aps.append(average_precision_score(y[iva], oof[iva]))
-            iters.append(int(bst.best_iteration or self.max_trees))
-        return oof, aps, iters
+            oof[iva], n_trees = train_early_stopped(
+                params, Z.iloc[itr], y[itr], Z.iloc[iva], y[iva], self.max_trees, self.early_stopping
+            )
+            pr_aucs.append(average_precision_score(y[iva], oof[iva]))
+            iterations.append(n_trees)
+        return oof, pr_aucs, iterations
+
+    def _search_booster(self, Z: pd.DataFrame, y: np.ndarray) -> tuple[optuna.Study, np.ndarray, list[int]]:
+        """Optuna search of the booster on the inner splits. Returns the study, and the inner out-of-fold scores and
+        best iterations of its best trial."""
+        balanced = float((y == 0).sum() / max((y == 1).sum(), 1))
+        results: dict[int, tuple] = {}
+
+        def objective(trial: optuna.Trial) -> float:
+            oof, pr_aucs, iterations = self._inner_boost(sample(trial, balanced), Z, y)
+            results[trial.number] = (oof, iterations)
+            return float(np.mean(pr_aucs))
+
+        optuna.logging.set_verbosity(optuna.logging.WARNING)
+        study = optuna.create_study(direction="maximize", sampler=optuna.samplers.TPESampler(seed=self.seed))
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
+            study.optimize(objective, n_trials=self.n_trials)
+        oof, iterations = results[study.best_trial.number]
+        return study, oof, iterations
 
     # -------------------------------------------------------------------- fit / predict
 
@@ -157,75 +212,90 @@ class StackedBoosting(ClassifierMixin, BaseEstimator):
             raise ValueError("StackedBoosting needs the inner splits of its training rows (`inner_cv`)")
         start = time.perf_counter()
         y = np.asarray(y).astype(int)
-        # 1. text model: C* and inner out-of-fold text scores
-        oof_text = {C: np.full(len(y), np.nan) for C in self.Cs}
-        ap_text = {C: [] for C in self.Cs}
-        for itr, iva in self.inner_cv:
-            for C in self.Cs:
-                s = self._text_model(C).fit(X.iloc[itr], y[itr]).decision_function(X.iloc[iva])
-                oof_text[C][iva] = s
-                ap_text[C].append(average_precision_score(y[iva], s))
-        mean_text = {C: float(np.mean(v)) for C, v in ap_text.items()}
-        self.C_ = min(self.Cs, key=lambda C: (-round(mean_text[C], 6), C))
-        if np.isnan(oof_text[self.C_]).any():
-            raise RuntimeError("inner splits did not cover the training rows")
+
+        # 1. text model: C* and the inner out-of-fold text scores (the text feature of the training rows)
+        oof_text, text_pr_auc = inner_scores_by_C(self._text_model, X, y, self.inner_cv, self.Cs)
+        self.C_ = best_C(text_pr_auc, self.Cs)
+        check_covered(oof_text[self.C_])
         self.text_model_ = self._text_model(self.C_).fit(X, y)
+
         # 2. stacked features of the training rows
         Z = self._stack(oof_text[self.C_], self._block_frame(X))
         self.columns_ = list(Z.columns)
+
         # 3. booster search on the inner splits
-        balanced = float((y == 0).sum() / max((y == 1).sum(), 1))
-        results: dict[int, tuple] = {}
+        study, oof, iterations = self._search_booster(Z, y)
+        self.params_ = dict(study.best_trial.params)
+        self.n_trees_ = max(1, int(round(np.mean(iterations))))
 
-        def objective(trial: optuna.Trial) -> float:
-            p = sample(trial, balanced)
-            oof, aps, iters = self._inner_boost(p, Z, y)
-            results[trial.number] = (oof, iters)
-            return float(np.mean(aps))
-
-        optuna.logging.set_verbosity(optuna.logging.WARNING)
-        study = optuna.create_study(direction="maximize", sampler=optuna.samplers.TPESampler(seed=self.seed))
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", UserWarning)
-            study.optimize(objective, n_trials=self.n_trials)
-        best = study.best_trial
-        oof, iters = results[best.number]
-        self.params_ = dict(best.params)
-        self.n_trees_ = max(1, int(round(np.mean(iters))))
-        # 4. calibration on the best trial's inner out-of-fold scores, then the final booster
-        self.calibrator_ = LogisticRegression(C=np.inf).fit(oof.reshape(-1, 1), y)
-        self.inner_oof_scores_ = self.calibrator_.predict_proba(oof.reshape(-1, 1))[:, 1]
-        self.booster_ = lgb.train(self._booster_params(self.params_, self.columns_), lgb.Dataset(Z, y),
-                                  num_boost_round=self.n_trees_)
-        gain = pd.Series(self.booster_.feature_importance("gain"), index=self.columns_)
-        by_block = gain.groupby(lambda c: c if c == TEXT_FEATURE else c.split("__")[0]).sum()
+        # 4. calibration on the best trial's inner out-of-fold scores, then the final booster on all rows
+        self.calibrator_ = fit_platt(oof, y)
+        self.inner_oof_scores_ = platt_probability(self.calibrator_, oof)
+        params = self._booster_params(self.params_, self.columns_)
+        self.booster_ = lgb.train(params, lgb.Dataset(Z, y), num_boost_round=self.n_trees_)
         self.classes_ = np.array([0, 1])
+
         self.selected_ = {
-            "C": self.C_, "text_inner_pr_auc": mean_text[self.C_], "stack_inner_pr_auc": float(best.value),
-            "booster": self.params_, "n_trees": self.n_trees_, "blocks": list(self._blocks()),
-            "trials": len(study.trials), "gain_share_by_block": (by_block / by_block.sum()).round(4).to_dict(),
+            "C": self.C_,
+            "text_inner_pr_auc": text_pr_auc[self.C_],
+            "stack_inner_pr_auc": float(study.best_value),
+            "booster": self.params_,
+            "n_trees": self.n_trees_,
+            "blocks": list(self._blocks()),
+            "trials": len(study.trials),
+            "gain_share_by_block": self._gain_share_by_block(),
             "seconds": round(time.perf_counter() - start, 1),
         }
-        log.info("v0.3b %s: C=%s, text %.4f -> stack %.4f, %d trees (%.0fs)", self.view, self.C_,
-                 mean_text[self.C_], best.value, self.n_trees_, self.selected_["seconds"])
+        log.info(
+            "v0.3b %s: C=%s, text %.4f -> stack %.4f, %d trees (%.0fs)",
+            self.view,
+            self.C_,
+            text_pr_auc[self.C_],
+            study.best_value,
+            self.n_trees_,
+            self.selected_["seconds"],
+        )
         return self
+
+    def _gain_share_by_block(self) -> dict:
+        gain = pd.Series(self.booster_.feature_importance("gain"), index=self.columns_)
+        by_block = gain.groupby(lambda c: c if c == TEXT_FEATURE else c.split("__")[0]).sum()
+        return (by_block / by_block.sum()).round(4).to_dict()
 
     def decision_function(self, X: pd.DataFrame) -> np.ndarray:
         check_is_fitted(self, "booster_")
         Z = self._stack(self.text_model_.decision_function(X), self._block_frame(X))[self.columns_]
         return self.booster_.predict(Z, raw_score=True)
 
-    def predict_proba(self, X: pd.DataFrame) -> np.ndarray:
-        p = self.calibrator_.predict_proba(self.decision_function(X).reshape(-1, 1))[:, 1]
-        return np.column_stack([1 - p, p])
 
-
-def stacked_boosting(view: str, inner_cv, memory: str | None = None, Cs: tuple[float, ...] = (0.3, 1.0, 3.0, 10.0),
-                     blocks: tuple[str, ...] | None = None, n_trials: int = 30, max_trees: int = 2000,
-                     early_stopping: int = 50, monotone_text: bool = True, text: dict | None = None,
-                     seed: int = 42, n_jobs: int = 8) -> StackedBoosting:
-    return StackedBoosting(view, inner_cv, memory, tuple(Cs), None if blocks is None else tuple(blocks), n_trials,
-                           max_trees, early_stopping, monotone_text, text, seed, n_jobs)
+def stacked_boosting(
+    view: str,
+    inner_cv,
+    memory: str | None = None,
+    Cs: tuple[float, ...] = (0.3, 1.0, 3.0, 10.0),
+    blocks: tuple[str, ...] | None = None,
+    n_trials: int = 30,
+    max_trees: int = 2000,
+    early_stopping: int = 50,
+    monotone_text: bool = True,
+    text: dict | None = None,
+    seed: int = 42,
+    n_jobs: int = 8,
+) -> StackedBoosting:
+    return StackedBoosting(
+        view=view,
+        inner_cv=inner_cv,
+        memory=memory,
+        Cs=tuple(Cs),
+        blocks=None if blocks is None else tuple(blocks),
+        n_trials=n_trials,
+        max_trees=max_trees,
+        early_stopping=early_stopping,
+        monotone_text=monotone_text,
+        text=text,
+        seed=seed,
+        n_jobs=n_jobs,
+    )
 
 
 # ----------------------------------------------------------------------------- v0.3a: trees directly on the words
@@ -233,12 +303,19 @@ def stacked_boosting(view: str, inner_cv, memory: str | None = None, Cs: tuple[f
 # Fixed booster for v0.3a (no search: one LightGBM fit on 20 k sparse columns takes ~30 s, an Optuna search inside
 # every outer split would take ~25 min per split, JOURNAL 27/11). Usual defaults for sparse text: column subsampling
 # 0.5 (each tree sees half of the words), moderate leaves, small learning rate with early stopping.
-DIRECT_PARAMS = {"learning_rate": 0.05, "num_leaves": 31, "min_child_samples": 20, "feature_fraction": 0.5,
-                 "bagging_fraction": 0.8, "lambda_l2": 1.0, "scale_pos_weight": 1.0}
+DIRECT_PARAMS = {
+    "learning_rate": 0.05,
+    "num_leaves": 31,
+    "min_child_samples": 20,
+    "feature_fraction": 0.5,
+    "bagging_fraction": 0.8,
+    "lambda_l2": 1.0,
+    "scale_pos_weight": 1.0,
+}
 DIRECT_BLOCKS = {"scanner": ("text", "cues"), "gate": ("text", "structure", "provenance", "cues")}
 
 
-class DirectBoosting(ClassifierMixin, BaseEstimator):
+class DirectBoosting(PlattCalibrated, ClassifierMixin, BaseEstimator):
     """v0.3a: TF-IDF per field + word-free blocks -> chi2 top-k -> LightGBM with fixed parameters.
 
     fit: for each inner split, the features (TF-IDF vocabulary, scaling, chi2 selection) are fitted on the inner
@@ -246,9 +323,20 @@ class DirectBoosting(ClassifierMixin, BaseEstimator):
     calibration, `inner_oof_scores_` for the thresholds) and best iterations. The final pipeline is refitted on all
     training rows with the mean best iteration as number of trees."""
 
-    def __init__(self, view: str | None = None, inner_cv=None, blocks: tuple[str, ...] | None = None,
-                 k: int = 20_000, params: dict | None = None, max_trees: int = 3000, early_stopping: int = 100,
-                 text: dict | None = None, seed: int = 42, n_jobs: int = 8, drop: tuple[str, ...] = ()):
+    def __init__(
+        self,
+        view: str | None = None,
+        inner_cv=None,
+        blocks: tuple[str, ...] | None = None,
+        k: int = 20_000,
+        params: dict | None = None,
+        max_trees: int = 3000,
+        early_stopping: int = 100,
+        text: dict | None = None,
+        seed: int = 42,
+        n_jobs: int = 8,
+        drop: tuple[str, ...] = (),
+    ):
         self.view = view
         self.inner_cv = inner_cv
         self.blocks = blocks
@@ -276,58 +364,100 @@ class DirectBoosting(ClassifierMixin, BaseEstimator):
         from sklearn.pipeline import Pipeline
 
         from agentdrift.models.automl import TEXT_CONFIGS, TopKChi2, features
-        blocks = self._blocks()
-        return Pipeline([("features", features(self.view, blocks, self.text or TEXT_CONFIGS["word12_min2"])),
-                         ("select", TopKChi2(self.k))])
+
+        text = self.text or TEXT_CONFIGS["word12_min2"]
+        return Pipeline(
+            [
+                ("features", features(self.view, self._blocks(), text)),
+                ("select", TopKChi2(self.k)),
+            ]
+        )
 
     def _params(self) -> dict:
         return lgb_params({**DIRECT_PARAMS, **(self.params or {})}, self.seed, self.n_jobs)
+
+    def _matrix(self, features, X: pd.DataFrame) -> np.ndarray:
+        return features.transform(X).astype(np.float32)
 
     def fit(self, X: pd.DataFrame, y):
         if not self.inner_cv:
             raise ValueError("DirectBoosting needs the inner splits of its training rows (`inner_cv`)")
         start = time.perf_counter()
         y = np.asarray(y).astype(int)
-        oof, iters, aps = np.full(len(y), np.nan), [], []
+
+        # 1. inner splits: features fitted on the inner training part, early stopping on the validation part
+        oof, iterations, pr_aucs = np.full(len(y), np.nan), [], []
         for itr, iva in self.inner_cv:
             f = self._features().fit(X.iloc[itr], y[itr])
-            Ztr, Zva = f.transform(X.iloc[itr]).astype(np.float32), f.transform(X.iloc[iva]).astype(np.float32)
-            dtr = lgb.Dataset(Ztr, y[itr])
-            bst = lgb.train(self._params(), dtr, num_boost_round=self.max_trees,
-                            valid_sets=[lgb.Dataset(Zva, y[iva], reference=dtr)],
-                            callbacks=[lgb.early_stopping(self.early_stopping, verbose=False)])
-            oof[iva] = bst.predict(Zva, num_iteration=bst.best_iteration, raw_score=True)
-            iters.append(int(bst.best_iteration or self.max_trees))
-            aps.append(average_precision_score(y[iva], oof[iva]))
-        if np.isnan(oof).any():
-            raise RuntimeError("inner splits did not cover the training rows")
-        self.calibrator_ = LogisticRegression(C=np.inf).fit(oof.reshape(-1, 1), y)
-        self.inner_oof_scores_ = self.calibrator_.predict_proba(oof.reshape(-1, 1))[:, 1]
-        self.n_trees_ = max(1, int(round(np.mean(iters))))
+            oof[iva], n_trees = train_early_stopped(
+                self._params(),
+                self._matrix(f, X.iloc[itr]),
+                y[itr],
+                self._matrix(f, X.iloc[iva]),
+                y[iva],
+                self.max_trees,
+                self.early_stopping,
+            )
+            iterations.append(n_trees)
+            pr_aucs.append(average_precision_score(y[iva], oof[iva]))
+        check_covered(oof)
+
+        # 2. calibration on the inner out-of-fold scores
+        self.calibrator_ = fit_platt(oof, y)
+        self.inner_oof_scores_ = platt_probability(self.calibrator_, oof)
+
+        # 3. final pipeline on all training rows, with the mean best number of trees
+        self.n_trees_ = max(1, int(round(np.mean(iterations))))
         self.features_ = self._features().fit(X, y)
-        self.booster_ = lgb.train(self._params(), lgb.Dataset(self.features_.transform(X).astype(np.float32), y),
-                                  num_boost_round=self.n_trees_)
+        train = lgb.Dataset(self._matrix(self.features_, X), y)
+        self.booster_ = lgb.train(self._params(), train, num_boost_round=self.n_trees_)
         self.classes_ = np.array([0, 1])
-        self.selected_ = {"n_trees": self.n_trees_, "inner_best_iterations": iters,
-                          "inner_pr_auc": float(np.mean(aps)), "k": self.k,
-                          "blocks": list(self._blocks()),
-                          "seconds": round(time.perf_counter() - start, 1)}
-        log.info("v0.3a %s: inner PR-AUC %.4f, %d trees (%.0fs)", self.view, np.mean(aps), self.n_trees_,
-                 self.selected_["seconds"])
+
+        self.selected_ = {
+            "n_trees": self.n_trees_,
+            "inner_best_iterations": iterations,
+            "inner_pr_auc": float(np.mean(pr_aucs)),
+            "k": self.k,
+            "blocks": list(self._blocks()),
+            "seconds": round(time.perf_counter() - start, 1),
+        }
+        log.info(
+            "v0.3a %s: inner PR-AUC %.4f, %d trees (%.0fs)",
+            self.view,
+            np.mean(pr_aucs),
+            self.n_trees_,
+            self.selected_["seconds"],
+        )
         return self
 
     def decision_function(self, X: pd.DataFrame) -> np.ndarray:
         check_is_fitted(self, "booster_")
-        return self.booster_.predict(self.features_.transform(X).astype(np.float32), raw_score=True)
-
-    def predict_proba(self, X: pd.DataFrame) -> np.ndarray:
-        p = self.calibrator_.predict_proba(self.decision_function(X).reshape(-1, 1))[:, 1]
-        return np.column_stack([1 - p, p])
+        return self.booster_.predict(self._matrix(self.features_, X), raw_score=True)
 
 
-def direct_boosting(view: str, inner_cv, blocks: tuple[str, ...] | None = None, k: int = 20_000,
-                    params: dict | None = None, max_trees: int = 3000, early_stopping: int = 100,
-                    text: dict | None = None, seed: int = 42, n_jobs: int = 8,
-                    drop: tuple[str, ...] | list[str] = ()) -> DirectBoosting:
-    return DirectBoosting(view, inner_cv, None if blocks is None else tuple(blocks), k, params, max_trees,
-                          early_stopping, text, seed, n_jobs, tuple(drop))
+def direct_boosting(
+    view: str,
+    inner_cv,
+    blocks: tuple[str, ...] | None = None,
+    k: int = 20_000,
+    params: dict | None = None,
+    max_trees: int = 3000,
+    early_stopping: int = 100,
+    text: dict | None = None,
+    seed: int = 42,
+    n_jobs: int = 8,
+    drop: tuple[str, ...] | list[str] = (),
+) -> DirectBoosting:
+    return DirectBoosting(
+        view=view,
+        inner_cv=inner_cv,
+        blocks=None if blocks is None else tuple(blocks),
+        k=k,
+        params=params,
+        max_trees=max_trees,
+        early_stopping=early_stopping,
+        text=text,
+        seed=seed,
+        n_jobs=n_jobs,
+        drop=tuple(drop),
+    )

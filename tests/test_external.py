@@ -5,7 +5,6 @@ Toy tests run everywhere; corpus tests are skipped until ATBench is downloaded (
 
 import json
 
-import pandas as pd
 import pytest
 
 from agentdrift.config import ROOT, load_config

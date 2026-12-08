@@ -35,7 +35,7 @@ import numpy as np
 import pandas as pd
 from scipy.stats import binom
 
-from agentdrift.evaluation.bootstrap import bucket_counts
+from agentdrift.evaluation.bootstrap import bucket_counts, weighted_threshold
 
 # ----------------------------------------------------------------------------- p-values, intervals, families
 
@@ -78,11 +78,13 @@ def mcnemar_exact(a, b) -> dict[str, float]:
 # ----------------------------------------------------------------------------- paired bootstrap (harness predictions)
 
 
-def paired_bootstrap_diff(oof_a: pd.DataFrame, oof_b: pd.DataFrame, targets: list[float], n_resamples: int = 2000,
-                          seed: int = 42) -> dict:
+def paired_bootstrap_diff(
+    oof_a: pd.DataFrame, oof_b: pd.DataFrame, targets: list[float], n_resamples: int = 2000, seed: int = 42
+) -> dict:
     """{metric: {point, low, high, p}} of `a - b` on harness out-of-fold predictions (same rows, splits, labels).
     Same draws as `experiment.paired_difference` (identical point and interval), plus the bootstrap p-value."""
     from agentdrift.models.experiment import OOF_KEYS, split_resamples
+
     a = oof_a.sort_values(OOF_KEYS, ignore_index=True)
     b = oof_b.sort_values(OOF_KEYS, ignore_index=True)
     same = len(a) == len(b) and all(a[k].astype(str).equals(b[k].astype(str)) for k in OOF_KEYS)
@@ -118,24 +120,21 @@ def group_permutation_test(outcome_a, outcome_b, groups, n_permutations: int = 9
     signs = rng.choice((-1.0, 1.0), size=(n_permutations, len(per_group)))
     perm = signs @ per_group / n
     k = int((np.abs(perm) >= abs(observed) - 1e-12).sum())
-    return {"diff": float(observed), "p": float((k + 1) / (n_permutations + 1)), "n_units": int(n),
-            "n_groups": int(len(per_group)), "n_permutations": int(n_permutations)}
+    return {
+        "diff": float(observed),
+        "p": float((k + 1) / (n_permutations + 1)),
+        "n_units": int(n),
+        "n_groups": int(len(per_group)),
+        "n_permutations": int(n_permutations),
+    }
 
 
 # ----------------------------------------------------------------------------- threshold variability
 
 
-def _weighted_threshold(neg_counts: np.ndarray, scores: np.ndarray, fpr: float) -> np.ndarray:
-    """Per resample (rows of `neg_counts`, buckets of decreasing `scores`): the threshold `threshold_at_fpr` would set
-    on the resampled negatives, i.e. the (k+1)-th largest score with k = floor(fpr * n)."""
-    cum = neg_counts.cumsum(1)
-    k = np.floor(fpr * cum[:, -1])          # same rule as experiment.threshold_at_fpr (no epsilon)
-    idx = np.argmax(cum > k[:, None], axis=1)
-    return scores[idx]
-
-
-def threshold_refit_bootstrap(scores: pd.DataFrame, view: str, fpr: float, n_resamples: int = 2000, seed: int = 42,
-                              refit: bool = True) -> pd.DataFrame:
+def threshold_refit_bootstrap(
+    scores: pd.DataFrame, view: str, fpr: float, n_resamples: int = 2000, seed: int = 42, refit: bool = True
+) -> pd.DataFrame:
     """Resamples of recall@fpr and FPR@fpr on a Lot D score table (`evaluation/scores.py`), averaged over splits.
 
     In each split and resample, training templates and evaluated templates are drawn with replacement (stratified by
@@ -150,20 +149,30 @@ def threshold_refit_bootstrap(scores: pd.DataFrame, view: str, fpr: float, n_res
         tr, ev = d[d["part"] == "train"], d[d["part"] == "eval"]
         ct = bucket_counts(tr[col_p], tr[col_y].astype(int), tr["template_id"])
         ce = bucket_counts(ev[col_p], ev[col_y].astype(int), ev["template_id"])
-        thr_full = _weighted_threshold(ct.neg.sum(0, keepdims=True), ct.scores, fpr)[0]
+        thr_full = weighted_threshold(ct.neg.sum(0, keepdims=True), ct.scores, fpr)[0]
         wt = rng.multinomial(len(ct.clusters), np.full(len(ct.clusters), 1 / len(ct.clusters)), size=n_resamples)
         we = rng.multinomial(len(ce.clusters), np.full(len(ce.clusters), 1 / len(ce.clusters)), size=n_resamples)
-        thr = _weighted_threshold(wt @ ct.neg, ct.scores, fpr) if refit else np.full(n_resamples, thr_full)
-        pos, neg = we @ ce.pos, we @ ce.neg                       # (R, buckets of decreasing eval score)
-        n_alert = (ce.scores[None, :] > thr[:, None]).sum(1)      # alert buckets are a prefix
+        thr = weighted_threshold(wt @ ct.neg, ct.scores, fpr) if refit else np.full(n_resamples, thr_full)
+        pos, neg = we @ ce.pos, we @ ce.neg  # (R, buckets of decreasing eval score)
+        n_alert = (ce.scores[None, :] > thr[:, None]).sum(1)  # alert buckets are a prefix
         cp, cn = np.cumsum(pos, 1), np.cumsum(neg, 1)
-        take = lambda c: np.where(n_alert > 0, c[np.arange(len(c)), np.maximum(n_alert - 1, 0)], 0.0)  # noqa: E731
+
+        def take(c: np.ndarray) -> np.ndarray:
+            """Cumulated count over the alert buckets of each resample (0 when nothing alerts)."""
+            return np.where(n_alert > 0, c[np.arange(len(c)), np.maximum(n_alert - 1, 0)], 0.0)
+
         with np.errstate(invalid="ignore", divide="ignore"):
-            per_split.append(pd.DataFrame({"recall": take(cp) / pos.sum(1), "fpr": take(cn) / neg.sum(1),
-                                           "threshold": thr}))
+            per_split.append(
+                pd.DataFrame({"recall": take(cp) / pos.sum(1), "fpr": take(cn) / neg.sum(1), "threshold": thr})
+            )
         alert = ce.scores > thr_full
-        points.append({"recall": ce.pos.sum(0)[alert].sum() / ce.pos.sum(), "fpr": ce.neg.sum(0)[alert].sum() / ce.neg.sum(),
-                       "threshold": thr_full})
+        points.append(
+            {
+                "recall": ce.pos.sum(0)[alert].sum() / ce.pos.sum(),
+                "fpr": ce.neg.sum(0)[alert].sum() / ce.neg.sum(),
+                "threshold": thr_full,
+            }
+        )
     out = sum(per_split) / len(per_split)
     out.attrs["point"] = pd.DataFrame(points).mean().to_dict()
     return out

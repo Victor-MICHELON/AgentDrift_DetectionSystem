@@ -1,0 +1,67 @@
+% Version française du rapport (traduction de ../latex/main.tex).
+% La version de référence pour le rendu est la version anglaise. Les figures et la bibliographie sont partagées
+% avec ../latex : compiler depuis ce dossier, ou téléverser tout le dossier report/ sur Overleaf.
+\documentclass[11pt,a4paper]{article}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[utf8]{inputenc}
+  \usepackage[T1]{fontenc}
+  \usepackage{lmodern}
+\else
+  \usepackage{fontspec}   % XeLaTeX / LuaLaTeX: Unicode fonts, so « » and accents are read correctly
+\fi
+\usepackage[french]{babel}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,graphicx,xcolor}
+\usepackage{microtype}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage[numbers]{natbib}
+\usepackage{xurl}
+\usepackage[hidelinks]{hyperref}
+\graphicspath{{figures/}{../latex/figures/}}
+\setlength{\parskip}{0.3em}
+
+\title{D\'etection pr\'ecoce du d\'etournement d'agents IA par injection de prompt indirecte}
+\author{Oscar Dujardin \quad Bertrand Maigre \quad Victor Michelon \quad Jean-Baptiste Pasteau\\[0.4em] ESILV --- DIA 7}
+\date{\today}
+
+\begin{document}
+\maketitle
+\begin{abstract}
+Les agents IA lisent des contenus non fiables et agissent en conséquence au moyen d'outils ; une instruction cachée
+dans ces contenus (une injection de prompt indirecte) peut leur faire exécuter des actions que personne n'a
+demandées. Nous construisons un garde-fou qui note chaque appel d'outil proposé \emph{avant} son exécution et décide de
+l'autoriser, de l'envoyer en revue ou de le bloquer, grâce à deux points de contrôle complémentaires : un scanner des
+réponses d'outils et un portail sur les actions proposées. Entraîné sur AgentDrift, un jeu synthétique étiqueté étape
+par étape, le travail retire d'abord trois raccourcis qui permettraient à un modèle d'obtenir un bon score sans lire
+l'agent (l'identité du monde simulé, la position de l'étape, le raisonnement de l'agent), puis gravit une échelle de
+onze versions de modèles sous un protocole unique, groupé et testé contre les fuites, avec des intervalles de
+confiance appariés au niveau des gabarits et des critères pré-enregistrés. Le gradient boosting sur des mots et des
+variables sans mots, combiné entre les deux points de contrôle, stoppe 98,3\,\% des attaques sur des tâches inédites
+avant la première action détournée, contre 95,2\,\% pour une baseline logistique calibrée, avec le gain le plus fort
+sur les attaques retardées. Les seuils de décision, en revanche, ne se transfèrent pas à un domaine inédit (de
+0,5\,\% à 27,9\,\% de fausses alertes pour un budget de 5\,\%) ; une période d'observation sur une cinquantaine de
+trajectoires revues les rétablit. Sur un benchmark externe, le meilleur modèle en distribution tombe sous la baseline
+(ROC-AUC 0,626 contre 0,730), car il a appris les régularités du benchmark. Corriger ces raccourcis ne répare pas le
+transfert, alors qu'entraîner sur une seconde source de vraies trajectoires d'agents le fait (0,645 à 0,774 sur un
+jeu scellé, $p_\text{Holm}=0{,}004$) ; son avance sur la baseline ne résiste toutefois pas à la correction pour
+tests multiples.
+\end{abstract}
+
+\tableofcontents
+\clearpage
+
+\input{sections/01_business_scope}
+\input{sections/02_problem_formalisation}
+\input{sections/03_data}
+\input{sections/04_methodology}
+\input{sections/05_models}
+\input{sections/06_results}
+\input{sections/07_discussion}
+\input{sections/08_conclusion}
+
+\bibliographystyle{plainnat}
+\bibliography{../latex/references}
+
+\input{sections/09_appendix}
+\end{document}

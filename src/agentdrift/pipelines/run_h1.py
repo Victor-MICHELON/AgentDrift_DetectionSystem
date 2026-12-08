@@ -26,7 +26,7 @@ Tables in results/runs/h1/:
                         (fold or left-out domain). Not deployable (it reads the evaluated labels): it separates the
                         ranking from the threshold transfer, since transferred thresholds give different observed FPR
                         to different variants (e.g. 0.3 % for text, 2.2 % for struct on the gate, left-out domain)
-Figure: results/figures/b_h1_generalisation.png (+ PDF in report/latex/figures/).
+Figure: results/figures/b_h1_generalisation.png (+ PDF in report/final/en/latex/figures/).
 """
 
 from __future__ import annotations
@@ -43,6 +43,8 @@ import pandas as pd
 
 from agentdrift.config import CONFIGS, RUNS
 from agentdrift.models.experiment import ExperimentConfig, paired_difference, paired_loss_difference, run_experiment
+from agentdrift.utils.run import setup_logging
+from agentdrift.evaluation.metrics import recall_by_type_at_fpr
 
 log = logging.getLogger(__name__)
 
@@ -58,18 +60,30 @@ VARIANTS = {
     "struct_position": {v: b + ["position"] for v, b in STRUCT.items()},
     "text_struct": {v: ["text"] + b + ["cues"] for v, b in STRUCT.items()},
 }
-LABELS = {"text": "text (v0.1)", "struct": "structure (no word)", "struct_cues": "structure + cues",
-          "struct_tool": "structure + tool name", "struct_position": "structure + position (control)",
-          "text_struct": "text + structure + cues"}
+LABELS = {
+    "text": "text (v0.1)",
+    "struct": "structure (no word)",
+    "struct_cues": "structure + cues",
+    "struct_tool": "structure + tool name",
+    "struct_position": "structure + position (control)",
+    "text_struct": "text + structure + cues",
+}
 
 
 def config_of(base: ExperimentConfig, variant: str, view: str, mode: str) -> ExperimentConfig:
     model = copy.deepcopy(base.model)
     model["params"] = {**model.get("params", {}), "blocks": VARIANTS[variant][view]}
     shortcut = variant == "struct_position"
-    return replace(base, version=f"h1/{variant}", views=[view], model=model, evaluation=mode,
-                   kind="shortcut" if shortcut else base.kind, uses_position=shortcut,
-                   description=f"H1 {variant}: blocks {VARIANTS[variant][view]}")
+    return replace(
+        base,
+        version=f"h1/{variant}",
+        views=[view],
+        model=model,
+        evaluation=mode,
+        kind="shortcut" if shortcut else base.kind,
+        uses_position=shortcut,
+        description=f"H1 {variant}: blocks {VARIANTS[variant][view]}",
+    )
 
 
 def run_dir(variant: str, view: str, mode: str, base: ExperimentConfig):
@@ -106,14 +120,21 @@ def runs_table(base: ExperimentConfig) -> pd.DataFrame:
                 if m is None:
                     continue
                 e, sub = m["estimate"], m["subgroups"]["fpr0.01"]
-                row = {"variant": variant, "label": LABELS[variant], "view": view, "mode": mode,
-                       "prevalence": m["data"]["prevalence"], "fpr@fpr0.01": e["fpr@fpr0.01"]["point"]}
+                row = {
+                    "variant": variant,
+                    "label": LABELS[variant],
+                    "view": view,
+                    "mode": mode,
+                    "prevalence": m["data"]["prevalence"],
+                    "fpr@fpr0.01": e["fpr@fpr0.01"]["point"],
+                }
                 for k in (*METRICS, "recall@fpr0.002"):
                     row |= {k: e[k]["point"], f"{k}_low": e[k]["low"], f"{k}_high": e[k]["high"]}
                 for cat, v in sub["recall_by_attack_type"].items():
                     row[f"recall_{cat.replace('attacked_', '')}"] = v["recall"]
-                row["alert_hard_negative"] = sub["alert_rate_by_class_of_negatives"].get("hard_negative", {}).get(
-                    "alert_rate")
+                row["alert_hard_negative"] = (
+                    sub["alert_rate_by_class_of_negatives"].get("hard_negative", {}).get("alert_rate")
+                )
                 rows.append(row)
     return pd.DataFrame(rows)
 
@@ -127,13 +148,30 @@ def losses_table(base: ExperimentConfig, n_resamples: int, seed: int) -> pd.Data
         for variant in VARIANTS:
             if any(_metrics(variant, view, m, base) is None for m in MODES):
                 continue
-            d = paired_loss_difference(_oof(variant, view, "cv", base), _oof(variant, view, "lodo", base), cv_t, out_t,
-                                       [0.01, 0.002], n_resamples, seed)
+            d = paired_loss_difference(
+                _oof(variant, view, "cv", base),
+                _oof(variant, view, "lodo", base),
+                cv_t,
+                out_t,
+                [0.01, 0.002],
+                n_resamples,
+                seed,
+            )
             for metric in METRICS:
                 r = d[metric]
-                rows.append({"view": view, "variant": variant, "metric": metric, "loss_variant": r["loss_a"],
-                             "loss_text": r["loss_b"], "loss_difference": r["point"], "low": r["low"],
-                             "high": r["high"], "excludes_zero": bool(r["low"] > 0 or r["high"] < 0)})
+                rows.append(
+                    {
+                        "view": view,
+                        "variant": variant,
+                        "metric": metric,
+                        "loss_variant": r["loss_a"],
+                        "loss_text": r["loss_b"],
+                        "loss_difference": r["point"],
+                        "low": r["low"],
+                        "high": r["high"],
+                        "excludes_zero": bool(r["low"] > 0 or r["high"] < 0),
+                    }
+                )
     return pd.DataFrame(rows)
 
 
@@ -143,13 +181,17 @@ def complementarity_table(base: ExperimentConfig, runs: pd.DataFrame, n_resample
         for mode in MODES:
             if _metrics("text_struct", view, mode, base) is None:
                 continue
-            d = paired_difference(_oof("text_struct", view, mode, base), _oof("text", view, mode, base),
-                                  [0.01, 0.002], n_resamples, seed)
+            d = paired_difference(
+                _oof("text_struct", view, mode, base), _oof("text", view, mode, base), [0.01, 0.002], n_resamples, seed
+            )
             r = runs.set_index(["variant", "view", "mode"])
             row = {"view": view, "mode": mode}
             for metric in (*METRICS, "recall@fpr0.002"):
-                row |= {f"delta_{metric}": d[metric]["point"], f"delta_{metric}_low": d[metric]["low"],
-                        f"delta_{metric}_high": d[metric]["high"]}
+                row |= {
+                    f"delta_{metric}": d[metric]["point"],
+                    f"delta_{metric}_low": d[metric]["low"],
+                    f"delta_{metric}_high": d[metric]["high"],
+                }
             for cat in ("full", "partial", "delayed"):
                 col = f"recall_{cat}"
                 if col in r.columns:
@@ -161,6 +203,7 @@ def complementarity_table(base: ExperimentConfig, runs: pd.DataFrame, n_resample
 def recall_same_fpr(base: ExperimentConfig, fpr: float = 0.01) -> pd.DataFrame:
     """Recall at `fpr` with a threshold set on the negatives of each evaluated split, by attack type (diagnostic)."""
     from agentdrift.splits.grouped import load_folds
+
     src = load_folds().set_index("traj_id")["source_category"]
     rows = []
     for variant in ("text", *VARIANTS):
@@ -169,19 +212,15 @@ def recall_same_fpr(base: ExperimentConfig, fpr: float = 0.01) -> pd.DataFrame:
                 if _metrics(variant, view, mode, base) is None:
                     continue
                 o = _oof(variant, view, mode, base)
-                o["cat"] = o["trajectory_id"].map(src)
-                acc: dict[str, list[float]] = {k: [] for k in ("all", "full", "partial", "delayed")}
-                for _, d in o.groupby("split"):
-                    neg = np.sort(d.loc[d["label"] == 0, "score"].to_numpy())[::-1]
-                    thr = neg[min(int(fpr * len(neg)), len(neg) - 1)]
-                    pos = d[d["label"] == 1]
-                    acc["all"].append(float((pos["score"] > thr).mean()))
-                    for c in ("full", "partial", "delayed"):
-                        q = pos[pos["cat"] == f"attacked_{c}"]
-                        if len(q):
-                            acc[c].append(float((q["score"] > thr).mean()))
-                rows.append({"variant": variant, "view": view, "mode": mode,
-                             **{f"recall_same_fpr_{k}": float(np.mean(v)) if v else None for k, v in acc.items()}})
+                acc = recall_by_type_at_fpr(o, src, fpr)
+                rows.append(
+                    {
+                        "variant": variant,
+                        "view": view,
+                        "mode": mode,
+                        **{f"recall_same_fpr_{k}": float(np.mean(v)) if v else None for k, v in acc.items()},
+                    }
+                )
     return pd.DataFrame(rows)
 
 
@@ -191,7 +230,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--force", action="store_true", help="rerun variants that already have results")
     parser.add_argument("--tables-only", action="store_true", help="no run: tables and figure from disk")
     args = parser.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    setup_logging()
     base = ExperimentConfig.from_yaml(BASE)
     if not args.tables_only:
         run_variants(base, args.force, args.only)
@@ -204,13 +243,24 @@ def main(argv: list[str] | None = None) -> int:
     for name, t in (("runs", runs), ("losses", losses), ("complementarity", comp), ("recall_same_fpr", same)):
         t.to_csv(OUT / f"{name}.csv", index=False)
     from agentdrift.viz import plots as P
+
     P.setup()
     if len(runs):
         P.save(P.plot_h1(runs, [LABELS[v] for v in ("text", *VARIANTS)]), "b_h1_generalisation")
     fmt = {"float_format": lambda v: f"{v:.3f}", "index": False}
     with pd.option_context("display.width", 220, "display.max_columns", 30):
-        cols = ["variant", "view", "mode", "pr_auc", "roc_auc", "recall@fpr0.01", "fpr@fpr0.01", "recall_full",
-                "recall_partial", "recall_delayed"]
+        cols = [
+            "variant",
+            "view",
+            "mode",
+            "pr_auc",
+            "roc_auc",
+            "recall@fpr0.01",
+            "fpr@fpr0.01",
+            "recall_full",
+            "recall_partial",
+            "recall_delayed",
+        ]
         print("=== runs\n" + runs[[c for c in cols if c in runs]].to_string(**fmt))
         print("\n=== losses (lodo - cv), variant against text\n" + losses.to_string(**fmt))
         print("\n=== complementarity (text_struct - text)\n" + comp.to_string(**fmt))

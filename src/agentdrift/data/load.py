@@ -184,8 +184,10 @@ def main(argv: list[str] | None = None) -> int:
     write(tables)
     traj, steps = tables["trajectories"], tables["steps"]
     print(f"Wrote {INTERIM.relative_to(ROOT)}/{{{','.join(TABLES)}}}.parquet")
-    print(f"  {len(traj):,} trajectories, {len(steps):,} steps, {traj['template_id'].nunique()} templates, "
-          f"{traj['world_id'].nunique():,} worlds")
+    print(
+        f"  {len(traj):,} trajectories, {len(steps):,} steps, {traj['template_id'].nunique()} templates, "
+        f"{traj['world_id'].nunique():,} worlds"
+    )
     print(steps.groupby("origin_split")[["y_scan", "y_gate", "is_first_h"]].sum().to_string())
     gaps = (traj["first_h_step"] - traj["injection_step"]).groupby(traj["source_category"]).value_counts()
     print("Gap injection -> first H:\n" + gaps.sort_index().to_string())

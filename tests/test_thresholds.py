@@ -80,7 +80,7 @@ def test_weighted_threshold_without_resampling_is_the_plain_one():
     values = np.sort(np.unique(peaks))[::-1]
     counts = np.array([[(peaks == v).sum() for v in values]], float)
     for b in (0.01, 0.05, 0.3):
-        assert TH._weighted_threshold(counts, values, b)[0] == TH.budget_threshold(peaks, b)
+        assert TH.weighted_threshold(counts, values, b)[0] == TH.budget_threshold(peaks, b)
 
 
 def test_transfer_bootstrap_refit_and_fixed():
