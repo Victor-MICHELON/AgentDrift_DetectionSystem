@@ -357,19 +357,6 @@ multi-source model look better for a wrong reason (learning the source instead o
 differences between sources), and which conclusion we must not draw if the gain is not significant.
 ```
 
-Original requests (translation in brackets):
-
-```text
-"Explique moi la stratégie des 3 datasets. Quelle est la contribution du nouveau dataset ? L'objectif finale est
-d'espérer avoir un modèle qui généralise correctement. Comment on répartie les 3 datasets ? Le premier est très
-biaisé donc est-ce que l'entrainement doit être mixte sur les 3 ?"
-[Explain the three-dataset strategy. What does the new dataset contribute? The final goal is a model that
-generalises. How do we allocate the three datasets? The first is very biased: should training mix all three?]
-
-"Je valide. Génère un plan d'implémentation de tout ce nouveau module"
-[Approved. Write an implementation plan for the whole new module.]
-```
-
 ### Result and check
 
 The assistant advised against training on all three datasets (no unseen judge left) and proposed: train on
