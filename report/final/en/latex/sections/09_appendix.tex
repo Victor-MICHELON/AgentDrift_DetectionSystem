@@ -49,8 +49,6 @@ evidence and the test that now guards it. The prompts of the highest-stakes inte
 \midrule
 A1 & Anonymisation judged by a world-lookup baseline that reads a metadata column the anonymisation never changes & three criteria instead; text probe 12.2\,\% $\to$ 3.1\,\% (chance 2.1\,\%) & VM \\
 A2 & Chance level of that probe ignoring the world--category coupling & reference 0.74\,\% $\to$ 2.07\,\%; ``four times chance'' becomes 1.5 & VM \\
-A3 & Anonymiser regexes breaking escaped JSON and leaving \texttt{@domain} identities & invalid JSON 2 $\to$ 0; JSON-validity assertion added & VM \\
-A4 & Exploratory figures not reproducible (e.g.\ position-only ROC-AUC 0.52 instead of 0.876) & 22 measures recomputed with stored definitions & VM \\
 A5 & Pooled out-of-fold ROC-AUC across fold models & constant model 0.406 $\to$ 0.500; mean of per-split metrics & BM \\
 A6 & PyTorch imported in every run, clashing with LightGBM's OpenMP runtime (silent crash) & torch never imported by the harness; isolation test & JBP \\
 A7 & Sequential rule compared at different operating points & equal-false-alert reading: no gain; v0.6 keeps the per-step threshold & OD \\

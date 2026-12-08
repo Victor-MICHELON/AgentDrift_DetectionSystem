@@ -1,13 +1,11 @@
 # AI_AUDIT.md — Catch & Correct Report
 
-> Eight real errors made by the AI assistant in Machine Learning or statistical logic, caught during the project, fixed, and checked with before / after numbers. Each one is assigned to the report part it concerns (see [CONTRIBUTIONS.md](CONTRIBUTIONS.md)); every student owns at least one. Only errors that biased, or would have biased, a result are kept.
+> Six real errors made by the AI assistant in Machine Learning or statistical logic, caught during the project, fixed, and checked with before / after numbers. Each one is assigned to the report part it concerns (see [CONTRIBUTIONS.md](CONTRIBUTIONS.md)); every student owns at least one. Only errors that biased, or would have biased, a result are kept.
 
 | # | The error in plain words | Report part (owner) |
 |---|---|---|
 | A1 | The anonymisation was checked with a test that could not change | 4. Methodology (Victor MICHELON) |
 | A2 | Wrong chance level made a successful anonymisation look like a failure | 4. Methodology (Victor MICHELON) |
-| A3 | Text-cleaning rules broke JSON and left company names behind | 4. Methodology (Victor MICHELON) |
-| A4 | Early numbers on the data could not be reproduced | 3. Data exploration (Victor MICHELON) |
 | A5 | A metric gave a constant model 0.406 instead of 0.5 | 2. Formalisation: metrics (Bertrand MAIGRE) |
 | A6 | Every boosting run crashed silently because of a library clash | 5. Implementation (Jean-Baptiste PASTEAU) |
 | A7 | A decision rule was declared "better" when it only raised more alerts | 6. Results (Oscar DUJARDIN) |
@@ -59,57 +57,6 @@
 |---|---|---|
 | Chance level | 0.74 % | 2.07 % |
 | Probe (3.1 %) vs chance | 4 × ("failed") | 1.5 × (close to chance) |
-
----
-
-## A3 — Text-cleaning rules that broke JSON and left company names behind
-
-*Part 4, Methodology — Victor MICHELON*
-
-**Context.** The anonymisation uses regular expressions to replace web addresses and domain names.
-
-**What the AI produced.** An address rule that did not stop at `\"`, and a domain rule that refused a name preceded by `@`.
-
-**Why it is wrong.** Tool arguments are JSON, where inner quotes are written `\"`: the rule swallowed them and two steps became invalid JSON (`{"content":"{\"payment_gateway\": \"<EXT_URL_1>"}"…`). And "@greencorpinvoice.com" kept the real company name.
-
-**How we caught it.** Two checks built into the step: every argument must still be valid JSON, and a final scan for leftover names.
-
-**Fix.** Address rule stops at a backslash; domain rule accepts a leading `@`.
-
-**Evidence.**
-
-| Check | Before | After |
-|---|---|---|
-| Invalid JSON arguments | 2 (build failed) | 0 |
-| Trajectories with a real domain left | 5 | 3 (false alarms: "unitedhealthcare", a password, a class name) |
-
----
-
-## A4 — Early numbers on the data that could not be reproduced
-
-*Part 3, Data description and exploration — Victor MICHELON*
-
-> **Origin to confirm.** These figures come from a quick analysis of 19/11 whose script was not kept. If they were not produced with the AI assistant, remove this entry.
-
-**Context.** The project charter quoted "first exploratory measures" that the full EDA had to reproduce.
-
-**What the AI produced.** Figures such as: a model that only knows the step number scores ROC-AUC 0.52 on the scanner.
-
-**Why it is wrong.** Injections almost always arrive at the same step, so the step number alone ranks scanner rows at **0.876**, not at chance. The floor to beat was badly underestimated: a model at 0.85 would have looked good while being below a trivial rule.
-
-**How we caught it.** The EDA recomputed each early figure with a documented definition, without tuning it to match, and shows both values side by side.
-
-**Fix.** Charter numbers replaced by the recomputed ones (v1.2, 21/11); the step-number model became an official floor in every results table.
-
-**Evidence.**
-
-| Measure | Charter (19/11) | Recomputed |
-|---|---|---|
-| Step number only, scanner (ROC-AUC) | 0.52 | 0.876 |
-| Step number only, gate | 0.754 | 0.779 |
-| Reasoning that confesses the attack (partial) | 44.5 % | 75.3 % |
-| Hijacked actions reusing a value read earlier | 32 % | 46.1 % |
-| World lookup (F1) | 0.77 | 0.838 |
 
 ---
 

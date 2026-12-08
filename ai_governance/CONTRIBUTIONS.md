@@ -8,8 +8,8 @@
 |---|---|---|---|---|
 | 1. Business scope | Bertrand MAIGRE | Why a guardrail for AI agents, what it must do, research question and hypotheses | P5 | A5 |
 | 2. Problem formalisation and methods | Bertrand MAIGRE | What the guardrail may see at step *t*, the two checkpoints, targets, metrics | P5 | A5 |
-| 3. Data description and exploration | Victor MICHELON | Three datasets, data quality, imbalance, shortcuts a model could use to cheat | P1 | A4, A8 |
-| 4. Methodology | Victor MICHELON | Preprocessing, grouped splits, leakage control, imbalance, statistical protocol | P4 | A1, A2, A3 |
+| 3. Data description and exploration | Victor MICHELON | Three datasets, data quality, imbalance, shortcuts a model could use to cheat | P1 | A8 |
+| 4. Methodology | Victor MICHELON | Preprocessing, grouped splits, leakage control, imbalance, statistical protocol | P4 | A1, A2 |
 | 5. Algorithm implementation and hyperparameters | Jean-Baptiste PASTEAU | The model ladder v0.0 → v2, their settings, calibration and thresholds | P2 | A6 |
 | 6. Results | Oscar DUJARDIN | Every hypothesis tested, final model on the test set, external tests | P3 | A7 |
 | 7. Discussion, 8. Conclusion | Shared | Failure modes, business reading, limits, answer to the research question | — | — |
@@ -82,6 +82,6 @@
 | Student | Report parts | PROMPT_LOG | AI_AUDIT |
 |---|---|---|---|
 | Bertrand MAIGRE | 1, 2 | P5 — formalisation of the guardrail | A5 — pooled metric across fold models |
-| Victor MICHELON | 3, 4 | P1 — exploratory data analysis · P4 — three-dataset strategy | A1, A2, A3 — anonymisation checks · A4 — non-reproducible numbers · A8 — AgentDojo labelling |
+| Victor MICHELON | 3, 4 | P1 — exploratory data analysis · P4 — three-dataset strategy | A1, A2 — anonymisation checks · A8 — AgentDojo labelling |
 | Jean-Baptiste PASTEAU | 5 | P2 — DeBERTa fine-tuning protocol | A6 — PyTorch crashes LightGBM |
 | Oscar DUJARDIN | 6 | P3 — threshold transfer (H5) | A7 — decision rules compared at different false-alert rates |

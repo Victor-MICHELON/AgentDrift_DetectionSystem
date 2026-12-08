@@ -50,8 +50,6 @@ sont dans \texttt{ai\_governance/PROMPT\_LOG.md}, et la répartition des modules
 \midrule
 A1 & Anonymisation jugée par une baseline de recherche du monde qui lit une colonne de métadonnées que l'anonymisation ne change jamais & trois critères à la place ; sonde textuelle 12,2\,\% $\to$ 3,1\,\% (hasard 2,1\,\%) & VM \\
 A2 & Niveau de hasard de cette sonde ignorant le couplage monde--catégorie & référence 0,74\,\% $\to$ 2,07\,\% ; « quatre fois le hasard » devient 1,5 & VM \\
-A3 & Regex de l'anonymiseur cassant du JSON échappé et laissant des identités \texttt{@domaine} & JSON invalide 2 $\to$ 0 ; assertion de validité JSON ajoutée & VM \\
-A4 & Chiffres exploratoires non reproductibles (par ex. ROC-AUC de la position seule 0,52 au lieu de 0,876) & 22 mesures recalculées avec des définitions stockées & VM \\
 A5 & ROC-AUC hors pli regroupée entre modèles de plis différents & modèle constant 0,406 $\to$ 0,500 ; moyenne des métriques par pli & BM \\
 A6 & PyTorch importé à chaque exécution, en conflit avec l'environnement OpenMP de LightGBM (plantage silencieux) & torch jamais importé par le harnais ; test d'isolation & JBP \\
 A7 & Règle séquentielle comparée à des points de fonctionnement différents & lecture à fausses alertes égales : aucun gain ; v0.6 garde le seuil par étape & OD \\
