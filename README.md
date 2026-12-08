@@ -179,6 +179,7 @@ python -m agentdrift.pipelines.run_synthesis_e     # final table and figure
 | Result | Command | Output |
 |---|---|---|
 | EDA (module A) | `python -m agentdrift.pipelines.run_eda` | `results/runs/eda/`, figures `eda_*` |
+| ATBench tables and tool risk categories (rule on the tool name) | `python -m agentdrift.data.external`, then `python -m agentdrift.data.tool_rules` | `data/interim/atbench_*.parquet`, `configs/annotations/tool_risk_atbench.csv` |
 | Feature views (`--raw` for H3, `--atbench`, `--include-test`, `--agentdojo-only`, `--lot-e`) | `python -m agentdrift.pipelines.build_views [...]` | `data/processed/views/` |
 | Any single model version (grouped CV, leave one domain out) | `python -m agentdrift.pipelines.run_experiment --config configs/models/<version>.yaml [--views gate] [--evaluation cv\|lodo\|world_fold]` | `results/runs/<version>/` |
 | Several versions with paired differences | `python -m agentdrift.pipelines.run_baseline --name <table> --configs <a>.yaml <b>.yaml --evaluations cv lodo [--reference <v>]` | `results/runs/comparisons/<table>.csv` |

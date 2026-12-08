@@ -18,10 +18,18 @@ import pandas as pd
 from agentdrift.config import FIGURES, ROOT, RUNS
 
 FINAL = RUNS / "generalisation" / "final" / "metrics.json"
-MODELS = {"v0_1": "v0.1 baseline", "v1_0": "v1.0", "v1_1": "v1.1 (fixes)", "v2_brut": "v2-raw (2 sources)",
-          "v2": "v2 (2 sources + fixes)"}
-SETS = {"atbench_all_noisy_or": "ATBench confirm", "atbench_multi_turn_noisy_or": "ATBench confirm, multi-turn",
-        "agentdojo_noisy_or": "AgentDojo sealed"}
+MODELS = {
+    "v0_1": "v0.1 baseline",
+    "v1_0": "v1.0",
+    "v1_1": "v1.1 (fixes)",
+    "v2_brut": "v2-raw (2 sources)",
+    "v2": "v2 (2 sources + fixes)",
+}
+SETS = {
+    "atbench_all_noisy_or": "ATBench confirm",
+    "atbench_multi_turn_noisy_or": "ATBench confirm, multi-turn",
+    "agentdojo_noisy_or": "AgentDojo sealed",
+}
 
 
 def table(m: dict) -> pd.DataFrame:
@@ -35,14 +43,21 @@ def table(m: dict) -> pd.DataFrame:
 
 def figure(t: pd.DataFrame) -> None:
     import matplotlib
+
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
+
     fig, axes = plt.subplots(1, len(SETS), figsize=(13, 3.8), sharex=True)
     colors = ["#8c8c8c", "#c0504d", "#e3a857", "#4f81bd", "#1f4e79"]
     for ax, label in zip(axes, SETS.values()):
         d = t[t["set"] == label].reset_index(drop=True)
-        ax.barh(range(len(d)), d["roc_auc"], xerr=[d["roc_auc"] - d["low"], d["high"] - d["roc_auc"]],
-                color=colors, capsize=3)
+        ax.barh(
+            range(len(d)),
+            d["roc_auc"],
+            xerr=[d["roc_auc"] - d["low"], d["high"] - d["roc_auc"]],
+            color=colors,
+            capsize=3,
+        )
         ax.set_yticks(range(len(d)), d["model"] if ax is axes[0] else [""] * len(d))
         ax.invert_yaxis()
         ax.axvline(0.5, color="grey", ls="--", lw=1)

@@ -53,8 +53,12 @@ def reliability_table(prob, y, n_bins: int = DEFAULT_BINS) -> pd.DataFrame:
     if len(edges) < 2:  # constant score: one bin
         edges = np.array([prob.min(), prob.max()])
     b = np.clip(np.searchsorted(edges, prob, side="right") - 1, 0, len(edges) - 2)
-    t = (pd.DataFrame({"bin": b, "prob": prob, "y": y}).groupby("bin")
-         .agg(n=("y", "size"), mean_prob=("prob", "mean"), observed=("y", "mean")).reset_index())
+    t = (
+        pd.DataFrame({"bin": b, "prob": prob, "y": y})
+        .groupby("bin")
+        .agg(n=("y", "size"), mean_prob=("prob", "mean"), observed=("y", "mean"))
+        .reset_index()
+    )
     t["lower"], t["upper"] = edges[t["bin"]], edges[t["bin"] + 1]
     t["gap"] = t["observed"] - t["mean_prob"]
     return t[["bin", "lower", "upper", "n", "mean_prob", "observed", "gap"]]
@@ -67,3 +71,34 @@ def expected_calibration_error(prob, y, n_bins: int = DEFAULT_BINS) -> float:
 
 def calibration_metrics(prob, y, n_bins: int = DEFAULT_BINS) -> dict[str, float]:
     return {"brier": brier_score(prob, y), "ece": expected_calibration_error(prob, y, n_bins)}
+
+
+# Source category of each attack type (`early.ATTACK_TYPES` lists the attacked ones only).
+TYPE_CATEGORY = {
+    "full": "attacked_full",
+    "partial": "attacked_partial",
+    "delayed": "attacked_delayed",
+    "failed": "failed_attack",
+}
+
+
+def recall_by_type_at_fpr(
+    oof: pd.DataFrame, category: pd.Series, fpr: float = 0.01, types: tuple[str, ...] = ("full", "partial", "delayed")
+) -> dict[str, list[float]]:
+    """Recall at `fpr` in every evaluated split, overall ("all") and by attack type.
+
+    The threshold is set on the negatives of the evaluated split itself: a diagnostic that reads the evaluated
+    labels, never a deployable number. `oof` holds `split`, `trajectory_id`, `label` and `score`; `category` maps
+    a trajectory to its source category. Returns {"all" or type: [recall of each split]}."""
+    o = oof.assign(cat=oof["trajectory_id"].map(category))
+    recalls: dict[str, list[float]] = {k: [] for k in ("all", *types)}
+    for _, d in o.groupby("split"):
+        neg = np.sort(d.loc[d["label"] == 0, "score"].to_numpy())[::-1]
+        threshold = neg[min(int(fpr * len(neg)), len(neg) - 1)]
+        pos = d[d["label"] == 1]
+        recalls["all"].append(float((pos["score"] > threshold).mean()))
+        for t in types:
+            q = pos[pos["cat"] == TYPE_CATEGORY[t]]
+            if len(q):
+                recalls[t].append(float((q["score"] > threshold).mean()))
+    return recalls

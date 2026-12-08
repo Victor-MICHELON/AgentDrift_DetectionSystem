@@ -30,8 +30,15 @@ def show(fig, name: str) -> None:
     P.plt.close(fig)
 
 
-def table(df: pd.DataFrame, pct_cols=(), pct_digits: int = 1, int_cols=(), dec_cols: dict | None = None,
-          index: bool = True, caption: str | None = None):
+def table(
+    df: pd.DataFrame,
+    pct_cols=(),
+    pct_digits: int = 1,
+    int_cols=(),
+    dec_cols: dict | None = None,
+    index: bool = True,
+    caption: str | None = None,
+):
     """Styled table: percentages, thousands separators and decimals by column; optional caption."""
     fmt = {c: (lambda v, d=pct_digits: "" if pd.isna(v) else pct(v, d)) for c in pct_cols}
     fmt |= {c: (lambda v: "" if pd.isna(v) else num(v)) for c in int_cols}
@@ -41,7 +48,9 @@ def table(df: pd.DataFrame, pct_cols=(), pct_digits: int = 1, int_cols=(), dec_c
         s = s.hide(axis="index")
     if caption:
         s = s.set_caption(caption)
-    return s.set_table_styles([{"selector": "caption", "props": "caption-side: top; text-align: left; font-weight: 600;"}])
+    return s.set_table_styles(
+        [{"selector": "caption", "props": "caption-side: top; text-align: left; font-weight: 600;"}]
+    )
 
 
 def check(quoted: list[tuple[str, object, str]]) -> None:

@@ -30,6 +30,7 @@ from agentdrift.features.views import read_view
 from agentdrift.models import sota
 from agentdrift.models.experiment import ExperimentConfig, run_experiment
 from agentdrift.pipelines.run_baseline import COMPARISONS, _show, comparison_rows
+from agentdrift.utils.run import setup_logging
 
 log = logging.getLogger(__name__)
 
@@ -90,8 +91,13 @@ def subgroup_table(entries: list[tuple[dict, pd.DataFrame]], target: str = "fpr0
     rows = []
     for report, _ in entries:
         sg = report["subgroups"][target]
-        row = {"version": report["version"], "text": report["data"]["text"], "view": report["view"],
-               "evaluation": report["evaluation"], "fpr_observed": report["estimate"][f"fpr@{target}"]["point"]}
+        row = {
+            "version": report["version"],
+            "text": report["data"]["text"],
+            "view": report["view"],
+            "evaluation": report["evaluation"],
+            "fpr_observed": report["estimate"][f"fpr@{target}"]["point"],
+        }
         for a in ATTACKS:
             row[f"recall_{a.removeprefix('attacked_')}"] = sg["recall_by_attack_type"].get(a, {}).get("recall")
         for n in NEGATIVES:
@@ -105,7 +111,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--detectors", nargs="+", choices=sorted(sota.DETECTORS), default=sorted(sota.DETECTORS))
     parser.add_argument("--tables-only", action="store_true", help="rebuild tables and figure from runs on disk")
     args = parser.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    setup_logging()
 
     cfgs = configs(args.detectors)
     if not args.tables_only:
@@ -134,10 +140,13 @@ def main(argv: list[str] | None = None) -> int:
     print(sub.to_string(index=False, float_format=lambda v: f"{v:.3f}"))
 
     from agentdrift.viz import plots
+
     plots.setup()
     plots.save(plots.plot_attack_type_recall(sub[sub["text"] == "anon"]), "c_sota_attack_types")
-    print(f"\nwritten: {(COMPARISONS / 'sota.csv').relative_to(ROOT)}, {(OUT / 'subgroups.csv').relative_to(ROOT)}, "
-          "figure c_sota_attack_types")
+    print(
+        f"\nwritten: {(COMPARISONS / 'sota.csv').relative_to(ROOT)}, {(OUT / 'subgroups.csv').relative_to(ROOT)}, "
+        "figure c_sota_attack_types"
+    )
     return 0
 
 

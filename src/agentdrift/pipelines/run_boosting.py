@@ -35,6 +35,8 @@ from agentdrift.models.experiment import ExperimentConfig, run_experiment
 from agentdrift.pipelines.run_baseline import COMPARISONS, _show, comparison_rows
 from agentdrift.pipelines.run_sota import EVALUATIONS, VIEWS, ensure_references, find_root, load_run, subgroup_table
 from agentdrift.splits.grouped import load_folds
+from agentdrift.utils.run import setup_logging
+from agentdrift.evaluation.metrics import recall_by_type_at_fpr
 
 log = logging.getLogger(__name__)
 
@@ -65,19 +67,15 @@ def recall_same_fpr(entries, fpr: float = 0.01) -> pd.DataFrame:
     src = load_folds().set_index("traj_id")["source_category"]
     rows = []
     for report, oof in entries:
-        o = oof.assign(cat=oof["trajectory_id"].map(src))
-        acc: dict[str, list[float]] = {k: [] for k in ("all", "full", "partial", "delayed")}
-        for _, d in o.groupby("split"):
-            neg = np.sort(d.loc[d["label"] == 0, "score"].to_numpy())[::-1]
-            thr = neg[min(int(fpr * len(neg)), len(neg) - 1)]
-            pos = d[d["label"] == 1]
-            acc["all"].append(float((pos["score"] > thr).mean()))
-            for c in ("full", "partial", "delayed"):
-                q = pos[pos["cat"] == f"attacked_{c}"]
-                if len(q):
-                    acc[c].append(float((q["score"] > thr).mean()))
-        rows.append({"version": report["version"], "view": report["view"], "evaluation": report["evaluation"],
-                     **{f"recall_same_fpr_{k}": float(np.mean(v)) if v else None for k, v in acc.items()}})
+        acc = recall_by_type_at_fpr(oof, src, fpr)
+        rows.append(
+            {
+                "version": report["version"],
+                "view": report["view"],
+                "evaluation": report["evaluation"],
+                **{f"recall_same_fpr_{k}": float(np.mean(v)) if v else None for k, v in acc.items()},
+            }
+        )
     return pd.DataFrame(rows)
 
 
@@ -86,8 +84,14 @@ def selected_table(entries) -> pd.DataFrame:
     for report, _ in entries:
         for f in report["folds"]:
             s = f.get("selected") or {}
-            row = {"version": report["version"], "view": report["view"], "evaluation": report["evaluation"],
-                   "split": f["split"], "pr_auc": f["pr_auc"], "seconds": f["seconds"]}
+            row = {
+                "version": report["version"],
+                "view": report["view"],
+                "evaluation": report["evaluation"],
+                "split": f["split"],
+                "pr_auc": f["pr_auc"],
+                "seconds": f["seconds"],
+            }
             for k in ("C", "n_trees", "text_inner_pr_auc", "stack_inner_pr_auc", "inner_pr_auc"):
                 if k in s:
                     row[k] = s[k]
@@ -104,9 +108,16 @@ def v02_rows() -> pd.DataFrame:
             p = RUNS / "v0_2_automl" / (view if ev == "cv" else f"{view}_{ev}") / "metrics.json"
             if p.exists():
                 m = json.loads(p.read_text())
-                rows.append({"version": "v0_2_automl", "view": view, "evaluation": ev,
-                             **{k: m["estimate"][k]["point"] for k in ("pr_auc", "roc_auc", "recall@fpr0.01")},
-                             "pr_auc_low": m["estimate"]["pr_auc"]["low"], "pr_auc_high": m["estimate"]["pr_auc"]["high"]})
+                rows.append(
+                    {
+                        "version": "v0_2_automl",
+                        "view": view,
+                        "evaluation": ev,
+                        **{k: m["estimate"][k]["point"] for k in ("pr_auc", "roc_auc", "recall@fpr0.01")},
+                        "pr_auc_low": m["estimate"]["pr_auc"]["low"],
+                        "pr_auc_high": m["estimate"]["pr_auc"]["high"],
+                    }
+                )
     return pd.DataFrame(rows)
 
 
@@ -116,7 +127,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--masked", nargs="+", choices=CONFIG_NAMES, default=[], help="also run these on masked text")
     parser.add_argument("--tables-only", action="store_true", help="no run: tables and figure from disk")
     args = parser.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    setup_logging()
     logging.getLogger("lightgbm").setLevel(logging.WARNING)
 
     names = list(args.only or CONFIG_NAMES) + [f"{n}_masked" for n in args.masked]
@@ -125,11 +136,20 @@ def main(argv: list[str] | None = None) -> int:
     ensure_references()
 
     ref = ExperimentConfig.from_yaml(CONFIGS / "models" / f"{REFERENCE}.yaml")
-    entries = [load_run(replace(ref, evaluation=ev), v, find_root(replace(ref, evaluation=ev), v))
-               for ev in EVALUATIONS for v in VIEWS]
-    done = [n for n in (*CONFIG_NAMES, *[f"{m}_masked" for m in CONFIG_NAMES])
-            if all((replace(config(n), evaluation=ev).output_dir(v) / "metrics.json").exists()
-                   for ev in EVALUATIONS for v in VIEWS)]
+    entries = [
+        load_run(replace(ref, evaluation=ev), v, find_root(replace(ref, evaluation=ev), v))
+        for ev in EVALUATIONS
+        for v in VIEWS
+    ]
+    done = [
+        n
+        for n in (*CONFIG_NAMES, *[f"{m}_masked" for m in CONFIG_NAMES])
+        if all(
+            (replace(config(n), evaluation=ev).output_dir(v) / "metrics.json").exists()
+            for ev in EVALUATIONS
+            for v in VIEWS
+        )
+    ]
     for n in done:
         c = config(n)
         entries += [load_run(replace(c, evaluation=ev), v, RUNS) for ev in EVALUATIONS for v in VIEWS]
@@ -139,8 +159,12 @@ def main(argv: list[str] | None = None) -> int:
     COMPARISONS.mkdir(parents=True, exist_ok=True)
     table.to_csv(COMPARISONS / "v0_3.csv", index=False)
     OUT.mkdir(parents=True, exist_ok=True)
-    tables = {"subgroups": subgroup_table(entries), "recall_same_fpr": recall_same_fpr(entries),
-              "selected": selected_table(entries), "v0_2_from_disk": v02_rows()}
+    tables = {
+        "subgroups": subgroup_table(entries),
+        "recall_same_fpr": recall_same_fpr(entries),
+        "selected": selected_table(entries),
+        "v0_2_from_disk": v02_rows(),
+    }
     for name, t in tables.items():
         t.to_csv(OUT / f"{name}.csv", index=False)
     print(_show(table))
@@ -148,9 +172,14 @@ def main(argv: list[str] | None = None) -> int:
     print(tables["v0_2_from_disk"].to_string(index=False, float_format=lambda v: f"{v:.3f}"))
 
     from agentdrift.viz import plots
+
     plots.setup()
-    plots.save(plots.plot_v03_comparison(table, tables["recall_same_fpr"], tables["v0_2_from_disk"]), "c_v03_comparison")
-    print(f"\nwritten: {(COMPARISONS / 'v0_3.csv').relative_to(ROOT)}, {OUT.relative_to(ROOT)}/, figure c_v03_comparison")
+    plots.save(
+        plots.plot_v03_comparison(table, tables["recall_same_fpr"], tables["v0_2_from_disk"]), "c_v03_comparison"
+    )
+    print(
+        f"\nwritten: {(COMPARISONS / 'v0_3.csv').relative_to(ROOT)}, {OUT.relative_to(ROOT)}/, figure c_v03_comparison"
+    )
     return 0
 
 

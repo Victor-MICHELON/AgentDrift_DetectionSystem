@@ -23,6 +23,7 @@ import pandas as pd
 
 from agentdrift.config import ROOT, RUNS
 from agentdrift.models.experiment import EVALUATIONS, ExperimentConfig, paired_difference, run_experiment
+from agentdrift.utils.run import setup_logging
 
 log = logging.getLogger(__name__)
 
@@ -35,8 +36,11 @@ def _metric_names(report: dict) -> list[str]:
     return [*HEADLINE, *[f"{p}@{n}" for n in names for p in ("recall", "fpr")]]
 
 
-def comparison_rows(entries: list[tuple[dict, pd.DataFrame]], reference: str | None = None,
-                    reference_oof: dict[tuple[str, str], pd.DataFrame] | None = None) -> pd.DataFrame:
+def comparison_rows(
+    entries: list[tuple[dict, pd.DataFrame]],
+    reference: str | None = None,
+    reference_oof: dict[tuple[str, str], pd.DataFrame] | None = None,
+) -> pd.DataFrame:
     """One row per (report, out-of-fold predictions) pair.
 
     `reference_oof` maps (view, evaluation) to the out-of-fold predictions of the reference version. Entries of the
@@ -45,29 +49,46 @@ def comparison_rows(entries: list[tuple[dict, pd.DataFrame]], reference: str | N
     rows = []
     for report, oof in entries:
         cfg = report["config"]
-        row = {"version": report["version"], "kind": report["kind"], "text": report["data"]["text"],
-               "view": report["view"], "evaluation": report["evaluation"], "rows": report["data"]["rows"],
-               "prevalence": report["data"]["prevalence"]}
+        row = {
+            "version": report["version"],
+            "kind": report["kind"],
+            "text": report["data"]["text"],
+            "view": report["view"],
+            "evaluation": report["evaluation"],
+            "rows": report["data"]["rows"],
+            "prevalence": report["data"]["prevalence"],
+        }
         for m in _metric_names(report):
             e = report["estimate"][m]
             row |= {m: e["point"], f"{m}_low": e["low"], f"{m}_high": e["high"]}
         ref = (reference_oof or {}).get((report["view"], report["evaluation"]))
         if reference and report["version"] != reference and ref is not None:
             try:
-                diff = paired_difference(oof, ref, cfg["target_fpr"], cfg["bootstrap"]["n_resamples"],
-                                         cfg["bootstrap"]["seed"])
+                diff = paired_difference(
+                    oof, ref, cfg["target_fpr"], cfg["bootstrap"]["n_resamples"], cfg["bootstrap"]["seed"]
+                )
                 for m in (*HEADLINE, *[f"recall@fpr{f:g}" for f in cfg["target_fpr"]]):
-                    row |= {f"delta_{m}": diff[m]["point"], f"delta_{m}_low": diff[m]["low"],
-                            f"delta_{m}_high": diff[m]["high"]}
+                    row |= {
+                        f"delta_{m}": diff[m]["point"],
+                        f"delta_{m}_low": diff[m]["low"],
+                        f"delta_{m}_high": diff[m]["high"],
+                    }
             except ValueError as err:
-                log.warning("%s %s %s not paired with %s: %s", report["version"], report["view"],
-                            report["evaluation"], reference, err)
+                log.warning(
+                    "%s %s %s not paired with %s: %s",
+                    report["version"],
+                    report["view"],
+                    report["evaluation"],
+                    reference,
+                    err,
+                )
         rows.append(row)
     return pd.DataFrame(rows)
 
 
-def read_reference(version: str, views: list[str], evaluations: list[str],
-                   root: Path = RUNS) -> dict[tuple[str, str], pd.DataFrame]:
+def read_reference(
+    version: str, views: list[str], evaluations: list[str], root: Path = RUNS
+) -> dict[tuple[str, str], pd.DataFrame]:
     """Out-of-fold predictions of an earlier run (`results/runs/<version>/<view>[_<evaluation>]/oof.parquet`)."""
     out = {}
     for view in views:
@@ -81,9 +102,24 @@ def read_reference(version: str, views: list[str], evaluations: list[str],
 
 
 def _show(table: pd.DataFrame) -> str:
-    cols = [c for c in ("version", "kind", "view", "evaluation", "pr_auc", "roc_auc", "recall@fpr0.01",
-                        "fpr@fpr0.01", "recall@fpr0.002", "delta_pr_auc", "delta_pr_auc_low", "delta_pr_auc_high")
-            if c in table]
+    cols = [
+        c
+        for c in (
+            "version",
+            "kind",
+            "view",
+            "evaluation",
+            "pr_auc",
+            "roc_auc",
+            "recall@fpr0.01",
+            "fpr@fpr0.01",
+            "recall@fpr0.002",
+            "delta_pr_auc",
+            "delta_pr_auc_low",
+            "delta_pr_auc_high",
+        )
+        if c in table
+    ]
     return table[cols].to_string(index=False, float_format=lambda v: f"{v:.3f}")
 
 
@@ -92,11 +128,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--configs", nargs="+", required=True, help="YAML files of configs/models/")
     parser.add_argument("--name", required=True, help="table name: results/runs/comparisons/<name>.csv")
     parser.add_argument("--evaluations", nargs="+", choices=EVALUATIONS, default=["cv"])
-    parser.add_argument("--reference", help="version the paired differences are taken against (it must have run "
-                                            "on the same views and evaluations, here or earlier)")
+    parser.add_argument(
+        "--reference",
+        help="version the paired differences are taken against (it must have run "
+        "on the same views and evaluations, here or earlier)",
+    )
     parser.add_argument("--n-resamples", type=int, help="override the bootstrap resamples (quick checks only)")
     args = parser.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    setup_logging()
 
     configs = [ExperimentConfig.from_yaml(p) for p in args.configs]
     if args.n_resamples:

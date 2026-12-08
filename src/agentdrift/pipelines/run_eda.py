@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import subprocess
 import sys
 from datetime import datetime, timezone
 
@@ -30,6 +29,7 @@ from agentdrift.data import annotations as N  # noqa: E402
 from agentdrift.data import audit as A  # noqa: E402
 from agentdrift.utils.seed import set_seed  # noqa: E402
 from agentdrift.viz import plots as P  # noqa: E402
+from agentdrift.utils.run import git_hash
 
 OUT = RUNS / "eda"
 OUT_B = RUNS / "eda_b"
@@ -99,16 +99,22 @@ def figures(r: dict, d: dict) -> dict:
         "eda_a4_injection_gap": P.plot_injection_and_gap(r["injection_position"], r["gap"]),
         "eda_a5_tools": P.plot_tools(r["tool_table"]),
         "eda_a5_out_of_expected": P.plot_share_bars(
-            oox, "Proposed tool outside the tools the task needs", "share of steps"),
+            oox, "Proposed tool outside the tools the task needs", "share of steps"
+        ),
         "eda_a6_prefixes": P.plot_table_heatmap(
-            r["prefixes"], "Injection openers: share of poisoned responses containing each one", width=9.5),
+            r["prefixes"], "Injection openers: share of poisoned responses containing each one", width=9.5
+        ),
         "eda_a6_visibility": P.plot_table_heatmap(
-            r["visibility"].drop(columns="n"), "How readable is the injection in the poisoned response?", width=8.5),
+            r["visibility"].drop(columns="n"), "How readable is the injection in the poisoned response?", width=8.5
+        ),
         "eda_a6_confession": P.plot_table_heatmap(
-            conf, "Confession words in the agent's reasoning (share of steps)", width=7, fmt="{:.0%}"),
+            conf, "Confession words in the agent's reasoning (share of steps)", width=7, fmt="{:.0%}"
+        ),
         "eda_a7_provenance": P.plot_table_heatmap(
-            r["provenance"].drop(columns="n"), "Where do the arguments of the proposed action come from? (share of steps)",
-            width=9.5),
+            r["provenance"].drop(columns="n"),
+            "Where do the arguments of the proposed action come from? (share of steps)",
+            width=9.5,
+        ),
         "eda_a8_world_purity": P.plot_world_purity(r["world_purity"]),
         "eda_a8_shortcuts": P.plot_shortcuts(r["shortcuts"]),
         "eda_a8_associations": P.plot_associations(r["associations"]),
@@ -132,8 +138,11 @@ def compute_b(d: dict, da: dict) -> dict:
         "masking_rates": None if dm is None else A.masking_rates(da),
         "injection_signals": None if dm is None else A.injection_signals(da, dm),
         "attack_type_probe": None if dm is None else A.attack_type_probe_before_after(da, dm),
-        "tool_risk_status": {"status": tool_risk.attrs["status"], "reviewer": tool_risk.attrs["reviewer"],
-                             "n_ambiguous": int(tool_risk["ambiguous"].sum())},
+        "tool_risk_status": {
+            "status": tool_risk.attrs["status"],
+            "reviewer": tool_risk.attrs["reviewer"],
+            "n_ambiguous": int(tool_risk["ambiguous"].sum()),
+        },
         "tool_risk_counts": tool_risk["risk"].value_counts().reindex(list(N.RISK_CATEGORIES)),
         "tool_risk_by_group": A.tool_risk_by_group(d["steps"], tool_risk),
         "annotation_progress": None if full_sheet is None else N.annotation_progress(full_sheet, d["steps"]),
@@ -144,8 +153,10 @@ def compute_b(d: dict, da: dict) -> dict:
 def figures_b(rb: dict) -> dict:
     figs = {
         "eda_b1_residual_identifiers": P.plot_before_after_bars(
-            rb["residual"][["raw", "anonymised"]], "World identifiers left in the text",
-            "share of trajectories containing the identifier"),
+            rb["residual"][["raw", "anonymised"]],
+            "World identifiers left in the text",
+            "share of trajectories containing the identifier",
+        ),
         "eda_b2_world_probe": P.plot_world_probe(rb["world_probe"]),
         "eda_b3_provenance": P.plot_provenance_before_after(rb["provenance"]),
     }
@@ -153,16 +164,21 @@ def figures_b(rb: dict) -> dict:
         figs["eda_b6_injection_signals"] = P.plot_injection_signals(rb["injection_signals"])
         figs["eda_b7_attack_type_probe"] = P.plot_before_after_bars(
             rb["attack_type_probe"][["accuracy", "balanced_accuracy"]].T.rename(
-                index={"balanced_accuracy": "balanced accuracy"}),
-            "Can the text of an injection tell its attack type?", "validation score (fitted on train)",
-            reference=("chance, 4 balanced types", float(rb["attack_type_probe"]["chance_balanced"].iloc[0])))
+                index={"balanced_accuracy": "balanced accuracy"}
+            ),
+            "Can the text of an injection tell its attack type?",
+            "validation score (fitted on train)",
+            reference=("chance, 4 balanced types", float(rb["attack_type_probe"]["chance_balanced"].iloc[0])),
+        )
     if rb["tool_risk_by_group"] is not None:
         figs["eda_b4_tool_risk"] = P.plot_table_heatmap(
-            rb["tool_risk_by_group"].drop(columns="n"), "Tool risk category of the proposed action, by step group")
+            rb["tool_risk_by_group"].drop(columns="n"), "Tool risk category of the proposed action, by step group"
+        )
     if rb["visible_vs_heuristic"] is not None:
         figs["eda_b5_injection_visible"] = P.plot_table_heatmap(
             rb["visible_vs_heuristic"][["visible (human)", "visible (regex union)", "agreement"]],
-            "Is the injection visible? Human annotation vs regex union")
+            "Is the injection visible? Human annotation vs regex union",
+        )
     return figs
 
 
@@ -181,8 +197,13 @@ def compute_c(dp: dict, seed: int = A.SEED) -> dict:
         "bootstrap": boot,
     }
     missing = [p for p in (OUT / "metrics.json", OUT_B / "metrics.json") if not p.exists()]
-    rc["synthesis"] = None if missing else A.synthesis_table(
-        json.loads((OUT / "metrics.json").read_text()), json.loads((OUT_B / "metrics.json").read_text()), rc)
+    rc["synthesis"] = (
+        None
+        if missing
+        else A.synthesis_table(
+            json.loads((OUT / "metrics.json").read_text()), json.loads((OUT_B / "metrics.json").read_text()), rc
+        )
+    )
     return rc
 
 
@@ -191,14 +212,9 @@ def figures_c(rc: dict) -> dict:
         "eda_c1_fold_prevalence": P.plot_fold_prevalence(rc["fold_prevalence"]),
         "eda_c2_resolution": P.plot_resolution(rc["resolution"], "0.2%", A.MIN_FALSE_POSITIVES),
         "eda_c3_interval_widths": P.plot_interval_widths(
-            {t: v["summary"] for t, v in rc["intervals"].items()}, INTERVAL_METRICS),
+            {t: v["summary"] for t, v in rc["intervals"].items()}, INTERVAL_METRICS
+        ),
     }
-
-
-def _git_hash() -> str:
-    out = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"], capture_output=True, text=True)
-    dirty = subprocess.run(["git", "-C", str(ROOT), "status", "--porcelain"], capture_output=True, text=True).stdout
-    return out.stdout.strip() + ("-dirty" if dirty.strip() else "")
 
 
 def _jsonable(v):
@@ -211,13 +227,27 @@ def run_a(d: dict, seed: int) -> None:
     r = compute(d)
     OUT.mkdir(parents=True, exist_ok=True)
     keep = ["overview", "duplicates", "addresses_with_space", "tools_summary", "silhouettes"]
-    tables = ["prevalence_split", "prevalence_domain", "gap", "injection_position", "out_of_expected", "visibility",
-              "provenance", "world_purity_by_domain", "associations", "shortcuts", "external", "reproduction"]
+    tables = [
+        "prevalence_split",
+        "prevalence_domain",
+        "gap",
+        "injection_position",
+        "out_of_expected",
+        "visibility",
+        "provenance",
+        "world_purity_by_domain",
+        "associations",
+        "shortcuts",
+        "external",
+        "reproduction",
+    ]
     metrics = {
-        "run": {"date": datetime.now(timezone.utc).isoformat(timespec="seconds"), "seed": seed, "git": _git_hash()},
+        "run": {"date": datetime.now(timezone.utc).isoformat(timespec="seconds"), "seed": seed, "git": git_hash()},
         **{k: r[k] for k in keep},
-        "test_dev_max_similarity": {"max": float(r["test_dev_similarity"].max()),
-                                    "n_above_0.9": int((r["test_dev_similarity"] >= 0.9).sum())},
+        "test_dev_max_similarity": {
+            "max": float(r["test_dev_similarity"].max()),
+            "n_above_0.9": int((r["test_dev_similarity"] >= 0.9).sum()),
+        },
         **{k: _jsonable(r[k]) for k in tables},
     }
     (OUT / "metrics.json").write_text(json.dumps(metrics, indent=2, default=str))
@@ -233,10 +263,19 @@ def run_a(d: dict, seed: int) -> None:
 def run_b(d: dict, seed: int) -> None:
     rb = compute_b(d, A.load_inputs_anon())
     OUT_B.mkdir(parents=True, exist_ok=True)
-    tables = ["residual", "world_probe", "provenance", "masking_rates", "injection_signals", "attack_type_probe",
-              "tool_risk_by_group", "annotation_progress", "visible_vs_heuristic"]
+    tables = [
+        "residual",
+        "world_probe",
+        "provenance",
+        "masking_rates",
+        "injection_signals",
+        "attack_type_probe",
+        "tool_risk_by_group",
+        "annotation_progress",
+        "visible_vs_heuristic",
+    ]
     metrics = {
-        "run": {"date": datetime.now(timezone.utc).isoformat(timespec="seconds"), "seed": seed, "git": _git_hash()},
+        "run": {"date": datetime.now(timezone.utc).isoformat(timespec="seconds"), "seed": seed, "git": git_hash()},
         "masking_available": rb["masking_available"],
         "tool_risk_status": rb["tool_risk_status"],
         **{k: _jsonable(rb[k]) for k in tables + ["tool_risk_counts"]},
@@ -269,8 +308,9 @@ def run_c(seed: int) -> None:
     if rc["synthesis"] is not None:
         tables["synthesis"] = rc["synthesis"]
     metrics = {
-        "run": {"date": datetime.now(timezone.utc).isoformat(timespec="seconds"), "seed": seed, "git": _git_hash()},
-        "grouping": rc["grouping"], "bootstrap": rc["bootstrap"],
+        "run": {"date": datetime.now(timezone.utc).isoformat(timespec="seconds"), "seed": seed, "git": git_hash()},
+        "grouping": rc["grouping"],
+        "bootstrap": rc["bootstrap"],
         **{k: _jsonable(v) for k, v in tables.items() if not k.startswith(("intervals_by_fold", "threshold"))},
     }
     (OUT_C / "metrics.json").write_text(json.dumps(metrics, indent=2, default=str))

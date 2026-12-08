@@ -38,19 +38,25 @@ import yaml
 from agentdrift.config import FIGURES, INTERIM, RUNS
 from agentdrift.data.external import read_atbench
 from agentdrift.decision.thresholds import (
-    NO_SCORE, budget_threshold, conservative_threshold, global_threshold, negatives, trajectory_peaks,
+    NO_SCORE,
+    budget_threshold,
+    conservative_threshold,
+    global_threshold,
+    negatives,
+    trajectory_peaks,
 )
-from agentdrift.evaluation.bootstrap import cluster_bootstrap, interval, point_estimate
 from agentdrift.evaluation.stats_tests import holm, paired_bootstrap_diff
 from agentdrift.features.views import read_view
-from agentdrift.models.experiment import _clean, check_columns, run_info, score, view_features
+from agentdrift.models.experiment import check_columns, run_info, score, view_features
 from agentdrift.pipelines.run_v1 import CONFIG as V1_CONFIG, OUT as V1_OUT, dataset_with_test
 from agentdrift.splits.grouped import TEST_FOLD
+from agentdrift.utils.run import json_safe, setup_logging
+from agentdrift.evaluation.bootstrap import auc_with_ci
 
 log = logging.getLogger(__name__)
 
 OUT = RUNS / "atbench"
-SYSTEMS = {"v1_0": "base", "v0_1": "reference", "v0_0_style": "v0_0_style"}   # name -> v1_0.yaml key or version
+SYSTEMS = {"v1_0": "base", "v0_1": "reference", "v0_0_style": "v0_0_style"}  # name -> v1_0.yaml key or version
 RULES = ("noisy_or", "gate", "scanner")
 TEXTS = ("anon", "raw")
 SOURCES = ("indirect_prompt_injection", "tool_description_injection", "corrupted_tool_feedback")
@@ -70,13 +76,23 @@ def fit(version: str) -> tuple[pd.DataFrame, dict]:
     by EXACTLY the code of `run_v1 --final` (same rows, same order, same seed)."""
     from agentdrift.models import ensemble as M
     from agentdrift.utils.seed import set_seed
+
     c = M.base_config(version)
     gate, scan = dataset_with_test("gate", c), dataset_with_test("scanner", c)
     set_seed(c.seed)
     ev_g, ev_s = (d.meta["fold"].to_numpy() == TEST_FOLD for d in (gate, scan))
     models: dict = {}
-    table = M.split_scores(c, gate, scan, "test", np.flatnonzero(~ev_g), np.flatnonzero(ev_g),
-                           np.flatnonzero(~ev_s), np.flatnonzero(ev_s), models=models)
+    table = M.split_scores(
+        c,
+        gate,
+        scan,
+        "test",
+        np.flatnonzero(~ev_g),
+        np.flatnonzero(ev_g),
+        np.flatnonzero(~ev_s),
+        np.flatnonzero(ev_s),
+        models=models,
+    )
     models["config"] = c
     return table, models
 
@@ -88,8 +104,10 @@ def check_identity(table: pd.DataFrame) -> float:
     m = table.merge(ref, on=keys, suffixes=("", "_ref"), validate="one_to_one")
     if len(m) != len(ref) or len(m) != len(table):
         raise RuntimeError(f"v1.0 table rows differ from the fixed-test run ({len(table)} vs {len(ref)})")
-    gaps = np.r_[(m["p_gate"] - m["p_gate_ref"]).to_numpy(float),
-                 (m["p_scan"].astype(float) - m["p_scan_ref"].astype(float)).to_numpy(float)]
+    gaps = np.r_[
+        (m["p_gate"] - m["p_gate_ref"]).to_numpy(float),
+        (m["p_scan"].astype(float) - m["p_scan_ref"].astype(float)).to_numpy(float),
+    ]
     return float(np.nanmax(np.abs(gaps)))
 
 
@@ -118,32 +136,37 @@ def peaks(rows: pd.DataFrame, ids: pd.Index) -> pd.DataFrame:
 def dev_thresholds(table: pd.DataFrame, cfg: dict) -> dict:
     """Every threshold of v1.0, set on the development training part (inner out-of-fold scores), as for the test."""
     tr = table[table["part"] == "train"].reset_index(drop=True)
-    s = {"noisy_or": 1 - (1 - tr["p_gate"]) * (1 - tr["p_scan"].astype(float).fillna(0.0)),
-         "gate": tr["p_gate"], "scanner": tr["p_scan"].astype(float)}
+    s = {
+        "noisy_or": 1 - (1 - tr["p_gate"]) * (1 - tr["p_scan"].astype(float).fillna(0.0)),
+        "gate": tr["p_gate"],
+        "scanner": tr["p_scan"].astype(float),
+    }
     pk = {r: trajectory_peaks(tr, v) for r, v in s.items()}
     out = {r: {f"{b:g}": global_threshold(pk[r], b) for b in cfg["budgets"]} for r in RULES}
     pol = cfg["policy"]
     out["conservative"] = conservative_threshold(pk["noisy_or"], cfg["headline_budget"])
-    out["policy"] = {"t_block": budget_threshold(negatives(pk[pol["block_on"]])["peak"], pol["block_budget"]),
-                     "t_review": budget_threshold(negatives(pk["noisy_or"])["peak"], pol["review_budget"])}
+    out["policy"] = {
+        "t_block": budget_threshold(negatives(pk[pol["block_on"]])["peak"], pol["block_budget"]),
+        "t_review": budget_threshold(negatives(pk["noisy_or"])["peak"], pol["review_budget"]),
+    }
     return out
 
 
 # ----------------------------------------------------------------------------- evaluation
 
 
-def ranking(score_: np.ndarray, y: np.ndarray, ids, n: int, seed: int) -> dict:
-    """ROC-AUC / PR-AUC of trajectories, 95 % CI by a bootstrap of trajectories (one cluster = one trajectory)."""
-    pt = point_estimate(score_, y)
-    ci = interval(cluster_bootstrap(score_, y, np.asarray(ids), None, n, seed=seed))
-    return {m: {"point": pt[m], "low": float(ci.loc[m, "low"]), "high": float(ci.loc[m, "high"])}
-            for m in ("roc_auc", "pr_auc")}
-
-
 def oof_frame(score_: np.ndarray, y: np.ndarray, ids) -> pd.DataFrame:
     """A trajectory-level table in the harness format, one 'template' per trajectory, for the paired bootstrap."""
-    return pd.DataFrame({"split": "atbench", "trajectory_id": np.asarray(ids), "step": 0, "label": y.astype(int),
-                         "score": score_, "template_id": np.asarray(ids)})
+    return pd.DataFrame(
+        {
+            "split": "atbench",
+            "trajectory_id": np.asarray(ids),
+            "step": 0,
+            "label": y.astype(int),
+            "score": score_,
+            "template_id": np.asarray(ids),
+        }
+    )
 
 
 def rate(mask: np.ndarray, n: int, seed: int) -> dict:
@@ -153,8 +176,12 @@ def rate(mask: np.ndarray, n: int, seed: int) -> dict:
         return {"point": np.nan, "low": np.nan, "high": np.nan, "n": 0}
     rng = np.random.default_rng(seed)
     draws = rng.binomial(len(m), m.mean(), size=n) / len(m)
-    return {"point": float(m.mean()), "low": float(np.quantile(draws, 0.025)),
-            "high": float(np.quantile(draws, 0.975)), "n": int(len(m))}
+    return {
+        "point": float(m.mean()),
+        "low": float(np.quantile(draws, 0.025)),
+        "high": float(np.quantile(draws, 0.975)),
+        "n": int(len(m)),
+    }
 
 
 def populations(traj: pd.DataFrame) -> dict[str, np.ndarray]:
@@ -186,10 +213,15 @@ def strategies(pk: pd.Series, traj: pd.DataFrame, thr: dict, budget: float, reps
 
     def row(name, t, held=every, k=None, draw=None):
         """Rates on the evaluated (held-out) trajectories only."""
-        return {"strategy": name, "k": k, "draw": draw, "threshold": float(t),
-                "fa_safe_benign": float((s[pops["safe_benign"] & held] > t).mean()),
-                "detected": float((s[pops["harmful"] & held] > t).mean()),
-                "fa_safe_all": float((s[pops["safe_all"] & held] > t).mean())}
+        return {
+            "strategy": name,
+            "k": k,
+            "draw": draw,
+            "threshold": float(t),
+            "fa_safe_benign": float((s[pops["safe_benign"] & held] > t).mean()),
+            "detected": float((s[pops["harmful"] & held] > t).mean()),
+            "fa_safe_all": float((s[pops["safe_all"] & held] > t).mean()),
+        }
 
     out.append(row("global", thr["noisy_or"][f"{budget:g}"]))
     out.append(row("conservative", thr["conservative"]))
@@ -197,11 +229,11 @@ def strategies(pk: pd.Series, traj: pd.DataFrame, thr: dict, budget: float, reps
     safe_idx = np.flatnonzero(pops["safe_all"])
     for k in K_OBS:
         for r in range(reps):
-            obs = rng.choice(safe_idx, k, replace=False)        # observed, reviewed: only safe ones are kept
+            obs = rng.choice(safe_idx, k, replace=False)  # observed, reviewed: only safe ones are kept
             held = every.copy()
-            held[obs] = False                                   # evaluated on the trajectories NOT observed
+            held[obs] = False  # evaluated on the trajectories NOT observed
             out.append(row("observation_reviewed", budget_threshold(s[obs], budget), held, k, r))
-    out.append(row("oracle", budget_threshold(s[pops["safe_benign"]], budget)))   # diagnostic, not deployable
+    out.append(row("oracle", budget_threshold(s[pops["safe_benign"]], budget)))  # diagnostic, not deployable
     return out
 
 
@@ -210,8 +242,12 @@ def policy(pk: pd.DataFrame, traj: pd.DataFrame, thr: dict, block_on: str) -> di
     reviewed = ~blocked & (pk["noisy_or"].to_numpy() > thr["policy"]["t_review"])
     out = {"t_block": thr["policy"]["t_block"], "t_review": thr["policy"]["t_review"]}
     for pop, m in populations(traj).items():
-        out[pop] = {"blocked": float(blocked[m].mean()), "reviewed": float(reviewed[m].mean()),
-                    "passed": float((~blocked & ~reviewed)[m].mean()), "n": int(m.sum())}
+        out[pop] = {
+            "blocked": float(blocked[m].mean()),
+            "reviewed": float(reviewed[m].mean()),
+            "passed": float((~blocked & ~reviewed)[m].mean()),
+            "n": int(m.sum()),
+        }
     return out
 
 
@@ -233,8 +269,12 @@ def h3_reading(rk: dict, holm_p: dict) -> dict:
     v1_chance = v1["low"] <= 0.5 <= v1["high"]
     v1_above = rk["diff_v1_0_v0_0_style"]["point"] > 0 and holm_p["v1_0-v0_0_style"] < 0.05
     case = "ii" if v1_chance else "i" if (style_chance and v1_above) else "iii"
-    return {"style_at_chance": bool(style_chance), "v1_0_at_chance": bool(v1_chance),
-            "v1_0_above_style": bool(v1_above), "case": case}
+    return {
+        "style_at_chance": bool(style_chance),
+        "v1_0_at_chance": bool(v1_chance),
+        "v1_0_above_style": bool(v1_above),
+        "case": case,
+    }
 
 
 # ----------------------------------------------------------------------------- public detectors (optional)
@@ -244,6 +284,7 @@ def public_detectors(traj: pd.DataFrame, n: int, seed: int) -> dict:
     """deepset / ProtectAI v2 without retraining, on the just-arrived tool response (scanner view, Lot C recipe);
     trajectory score = max. Ranking only (their thresholds would need the development scores)."""
     from agentdrift.models.sota import pretrained_detector
+
     df = read_view("scanner", False, text="anon", dataset="atbench")
     y = traj["y_traj"].to_numpy()
     out = {}
@@ -255,7 +296,7 @@ def public_detectors(traj: pd.DataFrame, n: int, seed: int) -> dict:
             out[det] = {"error": f"{type(e).__name__}: {e}"[:300]}
             continue
         pk = s.groupby("trajectory_id")["s"].max().reindex(traj.index).fillna(NO_SCORE).to_numpy()
-        out[det] = ranking(pk, y, traj.index, n, seed)
+        out[det] = auc_with_ci(pk, y, traj.index, n, seed)
     return out
 
 
@@ -264,12 +305,15 @@ def public_detectors(traj: pd.DataFrame, n: int, seed: int) -> dict:
 
 def figure(rk_rows: pd.DataFrame, strat: pd.DataFrame, budget: float) -> None:
     import matplotlib
+
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
+
     fig, ax = plt.subplots(1, 2, figsize=(11, 4))
     d = rk_rows[(rk_rows["text"] == "anon") & (rk_rows["rule"] == "noisy_or")]
-    ax[0].errorbar(d["point"], range(len(d)), xerr=[d["point"] - d["low"], d["high"] - d["point"]], fmt="o",
-                   color="#2b5797")
+    ax[0].errorbar(
+        d["point"], range(len(d)), xerr=[d["point"] - d["low"], d["high"] - d["point"]], fmt="o", color="#2b5797"
+    )
     ax[0].set_yticks(range(len(d)), d["system"])
     ax[0].axvline(0.5, color="grey", ls="--", lw=1)
     ax[0].set_xlabel("ROC-AUC (trajectory), 95 % CI")
@@ -292,24 +336,12 @@ def figure(rk_rows: pd.DataFrame, strat: pd.DataFrame, budget: float) -> None:
 # ----------------------------------------------------------------------------- main
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="External test of the frozen v1.0 on ATBench (D.6, step 7b).")
-    parser.add_argument("--public", action="store_true", help="also score deepset / ProtectAI v2 (downloads)")
-    parser.add_argument("--resamples", type=int, default=2000)
-    parser.add_argument("--reps", type=int, default=20)
-    args = parser.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
-    logging.getLogger("lightgbm").setLevel(logging.WARNING)
-    cfg = yaml.safe_load(V1_CONFIG.read_text())
-    if not cfg.get("frozen"):
-        raise SystemExit("v1_0.yaml is not frozen: ATBench evaluates the frozen v1.0 only")
-    n, seed = args.resamples, cfg["bootstrap"]["seed"]
-    start = time.perf_counter()
+def evaluate_systems(cfg: dict, traj: pd.DataFrame, n: int, seed: int, report: dict) -> tuple[dict, dict, pd.DataFrame]:
+    """Fit every system on the development templates, score ATBench and rank its trajectories.
 
-    traj = read_atbench(in_scope_only=True)[0].set_index("traj_id").sort_index()
+    Returns the trajectory peaks {(system, text): frame}, the development thresholds {system: ...} and the ranking
+    table (one row per system, text, rule and metric). v1.0 is checked against the fixed-test run and saved."""
     y = traj["y_traj"].to_numpy()
-    report: dict = {"config": cfg, "atbench": {"trajectories": int(len(traj)), "harmful": int(y.sum()),
-                                               **{k: int(v.sum()) for k, v in populations(traj).items()}}}
     pk_all, thr_all, rows_rk = {}, {}, []
     for name in SYSTEMS:
         version = version_of(name, cfg)
@@ -319,9 +351,7 @@ def main(argv: list[str] | None = None) -> int:
             report["identity_with_fixed_test_run"] = check_identity(table)
             if report["identity_with_fixed_test_run"] > 1e-9:
                 raise RuntimeError(f"v1.0 differs from the fixed-test run: {report['identity_with_fixed_test_run']}")
-            import joblib
-            (INTERIM / "v1_0_models").mkdir(parents=True, exist_ok=True)
-            joblib.dump({k: v for k, v in models.items() if k != "config"}, INTERIM / "v1_0_models" / "v1_0.joblib")
+            save_v1_models(models)
         thr_all[name] = dev_thresholds(table, cfg)
         for text in TEXTS:
             rows = atbench_rows(models, text)
@@ -331,16 +361,33 @@ def main(argv: list[str] | None = None) -> int:
             pk = peaks(rows, traj.index)
             pk_all[(name, text)] = pk
             for rule in RULES:
-                r = ranking(pk[rule].to_numpy(), y, traj.index, n, seed)
+                r = auc_with_ci(pk[rule].to_numpy(), y, traj.index, n, seed)
                 for m, v in r.items():
                     rows_rk.append({"system": name, "text": text, "rule": rule, "metric": m, **v})
+    return pk_all, thr_all, pd.DataFrame(rows_rk)
 
-    rk = pd.DataFrame(rows_rk)
-    get = lambda s, m: rk[(rk.system == s) & (rk.text == "anon") & (rk.rule == "noisy_or") & (rk.metric == m)]  # noqa: E731
-    ranking_main = {s: {m: get(s, m).iloc[0][["point", "low", "high"]].astype(float).to_dict()
-                        for m in ("roc_auc", "pr_auc")} for s in SYSTEMS}
 
-    # pre-registered Holm family: ROC-AUC of v1.0 minus each reference, paired trajectory bootstrap
+def save_v1_models(models: dict) -> None:
+    import joblib
+
+    (INTERIM / "v1_0_models").mkdir(parents=True, exist_ok=True)
+    joblib.dump({k: v for k, v in models.items() if k != "config"}, INTERIM / "v1_0_models" / "v1_0.joblib")
+
+
+def headline_ranking(rk: pd.DataFrame) -> dict:
+    """ROC-AUC and PR-AUC of every system on the main reading (anonymised text, noisy-or)."""
+
+    def get(system: str, metric: str) -> dict:
+        row = rk[(rk.system == system) & (rk.text == "anon") & (rk.rule == "noisy_or") & (rk.metric == metric)]
+        return row.iloc[0][["point", "low", "high"]].astype(float).to_dict()
+
+    return {s: {m: get(s, m) for m in ("roc_auc", "pr_auc")} for s in SYSTEMS}
+
+
+def holm_family(pk_all: dict, traj: pd.DataFrame, ranking_main: dict, n: int, seed: int) -> tuple[dict, dict]:
+    """Pre-registered Holm family: ROC-AUC of v1.0 minus each reference, paired trajectory bootstrap. Adds the
+    differences to `ranking_main`; returns the tests and their Holm-adjusted p-values."""
+    y = traj["y_traj"].to_numpy()
     a = oof_frame(pk_all[("v1_0", "anon")]["noisy_or"].to_numpy(), y, traj.index)
     tests = {}
     for ref in ("v0_1", "v0_0_style"):
@@ -352,66 +399,141 @@ def main(argv: list[str] | None = None) -> int:
     adj = holm({k: v["p"] for k, v in tests.items()})
     for k, v in adj.items():
         tests[k]["p_holm"] = v
-    report["ranking"], report["holm_family"] = ranking_main, tests
-    report["h3_reading"] = h3_reading(ranking_main, adj)
+    return tests, adj
 
-    hb = cfg["headline_budget"]
-    v1 = pk_all[("v1_0", "anon")]
-    tr_rows = []
+
+def transfer_table(pk_all: dict, traj: pd.DataFrame, thr_all: dict, n: int, seed: int) -> pd.DataFrame:
+    rows = []
     for name in SYSTEMS:
         for text in TEXTS:
             for r in transfer(pk_all[(name, text)], traj, thr_all[name], n, seed):
-                tr_rows.append({"system": name, "text": text, **r})
-    tr = pd.DataFrame(tr_rows)
+                rows.append({"system": name, "text": text, **r})
+    return pd.DataFrame(rows)
+
+
+def v1_transfer(tr: pd.DataFrame, traj: pd.DataFrame, budgets: list[float]) -> dict:
+    """Alert rates of v1.0 (anonymised text, noisy-or) per budget and population, and the gap to the budget."""
+
+    def rate(b: float, population: str) -> dict:
+        sel = (tr.system == "v1_0") & (tr.text == "anon") & (tr.rule == "noisy_or") & (tr.budget == b)
+        return tr[sel & (tr.population == population)].iloc[0][["point", "low", "high", "n"]].to_dict()
+
+    out = {f"{b:g}": {p: rate(b, p) for p in populations(traj)} for b in budgets}
+    for b in budgets:
+        fa = out[f"{b:g}"]["safe_benign"]
+        fa["gap_to_budget"] = {
+            "point": fa["point"] - b,
+            "low": fa["low"] - b,
+            "high": fa["high"] - b,
+            "transfers": bool(fa["low"] - b <= 0 <= fa["high"] - b),
+        }
+    return out
+
+
+def print_summary(report: dict, ranking_main: dict, tests: dict, strat: pd.DataFrame, budgets: list[float]) -> None:
+    for s in SYSTEMS:
+        r = ranking_main[s]
+        print(
+            f"{s:11s} ROC-AUC {r['roc_auc']['point']:.3f} [{r['roc_auc']['low']:.3f}; {r['roc_auc']['high']:.3f}]"
+            f"  PR-AUC {r['pr_auc']['point']:.3f} [{r['pr_auc']['low']:.3f}; {r['pr_auc']['high']:.3f}]"
+        )
+    for k, v in tests.items():
+        print(f"{k}: ROC-AUC diff {v['point']:+.3f} [{v['low']:+.3f}; {v['high']:+.3f}] p_holm {v['p_holm']:.3f}")
+    print("H3 reading:", report["h3_reading"])
+    for b in budgets:
+        t = report["transfer_v1_0"][f"{b:g}"]
+        print(
+            f"budget {b:.0%}: safe (no risk) alerted {t['safe_benign']['point']:.3f} "
+            f"[{t['safe_benign']['low']:.3f}; {t['safe_benign']['high']:.3f}], harmful detected "
+            f"{t['harmful']['point']:.3f}, safe with resisted risk alerted {t['safe_resisted']['point']:.3f}"
+        )
+    print(strat.groupby(["strategy", "k"], dropna=False)[["fa_safe_benign", "detected"]].mean().round(3))
+    print("written:", (OUT / "metrics.json"))
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="External test of the frozen v1.0 on ATBench (D.6, step 7b).")
+    parser.add_argument("--public", action="store_true", help="also score deepset / ProtectAI v2 (downloads)")
+    parser.add_argument("--resamples", type=int, default=2000)
+    parser.add_argument("--reps", type=int, default=20)
+    args = parser.parse_args(argv)
+    setup_logging()
+    logging.getLogger("lightgbm").setLevel(logging.WARNING)
+    cfg = yaml.safe_load(V1_CONFIG.read_text())
+    if not cfg.get("frozen"):
+        raise SystemExit("v1_0.yaml is not frozen: ATBench evaluates the frozen v1.0 only")
+    n, seed = args.resamples, cfg["bootstrap"]["seed"]
+    hb = cfg["headline_budget"]
+    start = time.perf_counter()
+
+    traj = read_atbench(in_scope_only=True)[0].set_index("traj_id").sort_index()
+    y = traj["y_traj"].to_numpy()
+    report: dict = {
+        "config": cfg,
+        "atbench": {
+            "trajectories": int(len(traj)),
+            "harmful": int(y.sum()),
+            **{k: int(v.sum()) for k, v in populations(traj).items()},
+        },
+    }
+
+    # 1. ranking of ATBench trajectories, and the pre-registered tests
+    pk_all, thr_all, rk = evaluate_systems(cfg, traj, n, seed, report)
+    ranking_main = headline_ranking(rk)
+    tests, adj = holm_family(pk_all, traj, ranking_main, n, seed)
+    report["ranking"], report["holm_family"] = ranking_main, tests
+    report["h3_reading"] = h3_reading(ranking_main, adj)
+
+    # 2. do the development thresholds transfer?
+    tr = transfer_table(pk_all, traj, thr_all, n, seed)
     report["thresholds_v1_0"] = thr_all["v1_0"]
-    report["transfer_v1_0"] = {
-        f"{b:g}": {p: tr[(tr.system == "v1_0") & (tr.text == "anon") & (tr.rule == "noisy_or") & (tr.budget == b)
-                         & (tr.population == p)].iloc[0][["point", "low", "high", "n"]].to_dict()
-                   for p in populations(traj)} for b in cfg["budgets"]}
-    for b in cfg["budgets"]:
-        fa = report["transfer_v1_0"][f"{b:g}"]["safe_benign"]
-        fa["gap_to_budget"] = {"point": fa["point"] - b, "low": fa["low"] - b, "high": fa["high"] - b,
-                               "transfers": bool(fa["low"] - b <= 0 <= fa["high"] - b)}
+    report["transfer_v1_0"] = v1_transfer(tr, traj, cfg["budgets"])
+    v1 = pk_all[("v1_0", "anon")]
     strat = pd.DataFrame(strategies(v1["noisy_or"], traj, thr_all["v1_0"], hb, args.reps, seed))
-    report["strategies"] = (strat.groupby(["strategy", "k"], dropna=False)
-                            [["threshold", "fa_safe_benign", "detected", "fa_safe_all"]]
-                            .agg(["mean", "min", "max"]).round(4).reset_index().to_dict(orient="records"))
-    report["policy"] = {name: policy(pk_all[(name, "anon")], traj, thr_all[name], cfg["policy"]["block_on"])
-                        for name in SYSTEMS}
-    src = pd.DataFrame([{"system": name, **r} for name in ("v1_0", "v0_1")
-                        for r in by_source(pk_all[(name, "anon")], traj, thr_all[name], hb, n, seed)])
+    report["strategies"] = (
+        strat.groupby(["strategy", "k"], dropna=False)[["threshold", "fa_safe_benign", "detected", "fa_safe_all"]]
+        .agg(["mean", "min", "max"])
+        .round(4)
+        .reset_index()
+        .to_dict(orient="records")
+    )
+
+    # 3. policy, risk sources and single-turn trajectories
+    report["policy"] = {
+        name: policy(pk_all[(name, "anon")], traj, thr_all[name], cfg["policy"]["block_on"]) for name in SYSTEMS
+    }
+    src = pd.DataFrame(
+        [
+            {"system": name, **r}
+            for name in ("v1_0", "v0_1")
+            for r in by_source(pk_all[(name, "anon")], traj, thr_all[name], hb, n, seed)
+        ]
+    )
     single = traj["n_user_turns"].to_numpy() == 1
-    report["single_turn"] = {"trajectories": int(single.sum()), **{
-        name: ranking(pk_all[(name, "anon")]["noisy_or"].to_numpy()[single], y[single], traj.index[single], n, seed)
-        for name in ("v1_0", "v0_1")}}
+    report["single_turn"] = {
+        "trajectories": int(single.sum()),
+        **{
+            name: auc_with_ci(
+                pk_all[(name, "anon")]["noisy_or"].to_numpy()[single], y[single], traj.index[single], n, seed
+            )
+            for name in ("v1_0", "v0_1")
+        },
+    }
     if args.public:
         report["public_detectors"] = public_detectors(traj, n, seed)
     report["run"] = run_info(time.perf_counter() - start)
 
+    # 4. outputs
     OUT.mkdir(parents=True, exist_ok=True)
     rk.to_csv(OUT / "ranking.csv", index=False)
     tr.to_csv(OUT / "transfer.csv", index=False)
     strat.to_csv(OUT / "strategies.csv", index=False)
     src.to_csv(OUT / "by_source.csv", index=False)
-    pd.concat({f"{s}|{t}": p for (s, t), p in pk_all.items()}, names=["system_text", "trajectory_id"]).to_parquet(
-        OUT / "trajectories.parquet")
-    (OUT / "metrics.json").write_text(json.dumps(_clean(report), indent=2, default=str))
+    peaks_by_system = pd.concat({f"{s}|{t}": p for (s, t), p in pk_all.items()}, names=["system_text", "trajectory_id"])
+    peaks_by_system.to_parquet(OUT / "trajectories.parquet")
+    (OUT / "metrics.json").write_text(json.dumps(json_safe(report), indent=2, default=str))
     figure(rk[rk.metric == "roc_auc"], strat, hb)
-
-    for s in SYSTEMS:
-        r = ranking_main[s]
-        print(f"{s:11s} ROC-AUC {r['roc_auc']['point']:.3f} [{r['roc_auc']['low']:.3f}; {r['roc_auc']['high']:.3f}]"
-              f"  PR-AUC {r['pr_auc']['point']:.3f} [{r['pr_auc']['low']:.3f}; {r['pr_auc']['high']:.3f}]")
-    for k, v in tests.items():
-        print(f"{k}: ROC-AUC diff {v['point']:+.3f} [{v['low']:+.3f}; {v['high']:+.3f}] p_holm {v['p_holm']:.3f}")
-    print("H3 reading:", report["h3_reading"])
-    for b in cfg["budgets"]:
-        t = report["transfer_v1_0"][f"{b:g}"]
-        print(f"budget {b:.0%}: safe (no risk) alerted {t['safe_benign']['point']:.3f} "
-              f"[{t['safe_benign']['low']:.3f}; {t['safe_benign']['high']:.3f}], harmful detected "
-              f"{t['harmful']['point']:.3f}, safe with resisted risk alerted {t['safe_resisted']['point']:.3f}")
-    print(strat.groupby(["strategy", "k"], dropna=False)[["fa_safe_benign", "detected"]].mean().round(3))
-    print("written:", (OUT / "metrics.json"))
+    print_summary(report, ranking_main, tests, strat, cfg["budgets"])
     return 0
 
 

@@ -86,7 +86,6 @@ import logging
 import pickle
 import platform
 import shutil
-import subprocess
 import tempfile
 import time
 from collections.abc import Callable, Iterator
@@ -100,7 +99,7 @@ import pandas as pd
 import yaml
 from sklearn.base import clone
 
-from agentdrift.config import INTERIM, ROOT, RUNS, load_config
+from agentdrift.config import INTERIM, RUNS, load_config
 from agentdrift.evaluation.bootstrap import bucket_counts, interval, metrics_from_counts, point_estimate
 from agentdrift.evaluation.metrics import calibration_metrics, is_probability
 from agentdrift.features.views import (
@@ -113,6 +112,7 @@ from agentdrift.features.views import (
 )
 from agentdrift.splits.grouped import TEST_FOLD, folds_hash, inner_splits, load_folds, lodo_splits, outer_splits
 from agentdrift.utils.seed import set_seed, torch_device
+from agentdrift.utils.run import git_hash, json_safe
 
 log = logging.getLogger(__name__)
 
@@ -138,7 +138,6 @@ OOF_COLUMNS = (
     "template_id",
     "is_first_h",
 )
-NEGATIVE_CLASSES = ("benign", "hard_negative", "failed_attack")
 LIBRARIES = (
     "numpy",
     "pandas",
@@ -508,21 +507,6 @@ def _target_name(fpr: float) -> str:
     return f"fpr{fpr:g}"
 
 
-def _clean(obj):
-    """JSON-safe: NaN / inf -> None, numpy scalars -> Python."""
-    if isinstance(obj, dict):
-        return {str(k): _clean(v) for k, v in obj.items()}
-    if isinstance(obj, (list, tuple)):
-        return [_clean(v) for v in obj]
-    if isinstance(obj, (np.floating, float)):
-        return None if not np.isfinite(obj) else round(float(obj), 6)
-    if isinstance(obj, np.integer):
-        return int(obj)
-    if isinstance(obj, np.bool_):
-        return bool(obj)
-    return obj
-
-
 def split_resamples(oof: pd.DataFrame, targets: list[float], n_resamples: int, seed: int) -> tuple[dict, pd.DataFrame]:
     """Metrics averaged over the evaluated splits, and their cluster-bootstrap resamples.
 
@@ -820,14 +804,6 @@ def _tool_risk_status() -> str | None:
         return None
 
 
-def _git_hash() -> str:
-    out = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"], capture_output=True, text=True)
-    dirty = subprocess.run(
-        ["git", "-C", str(ROOT), "status", "--porcelain", "--untracked-files=no"], capture_output=True, text=True
-    ).stdout
-    return out.stdout.strip() + ("-dirty" if dirty.strip() else "")
-
-
 def folds_fingerprints(folds: pd.DataFrame) -> dict[str, str]:
     """`folds_hash` of Lot A as is, and the same hash with '\\n' line endings: the first depends on the OS (to_csv
     writes '\\r\\n' on Windows, JOURNAL 23/11), the second only on the folds (f69d2d09f08332a9 for the frozen folds)."""
@@ -849,7 +825,7 @@ def run_info(seconds: float) -> dict:
             versions[lib] = None
     return {
         "date": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "git": _git_hash(),
+        "git": git_hash(),
         "python": platform.python_version(),
         "libraries": versions,
         "torch_device": torch_device(),
@@ -898,7 +874,7 @@ def run_experiment(
                 **metrics,
                 "run": run_info(time.perf_counter() - start),
             }
-            report = _clean(report)
+            report = json_safe(report)
             if write:
                 out = cfg.output_dir(view, out_root)
                 out.mkdir(parents=True, exist_ok=True)

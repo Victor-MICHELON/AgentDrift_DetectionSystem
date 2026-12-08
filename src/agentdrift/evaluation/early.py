@@ -36,11 +36,11 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from agentdrift.evaluation.stats_tests import bootstrap_p, holm, mcnemar_exact, percentile_ci  # noqa: F401
+from agentdrift.evaluation.stats_tests import bootstrap_p, holm, mcnemar_exact, percentile_ci  # noqa: F401 (re-exported for the pipelines)
 
 ATTACK_TYPES = ("full", "partial", "delayed")
 ATTACKED = tuple(f"attacked_{a}" for a in ATTACK_TYPES)
-BUDGET_CLASSES = ("benign", "hard_negative")       # trajectories without any injection
+BUDGET_CLASSES = ("benign", "hard_negative")  # trajectories without any injection
 NEGATIVE_CLASSES = ("benign", "hard_negative", "failed_attack")
 ROW_COLUMNS = ("trajectory_id", "step", "source_category", "template_id", "y_gate", "y_scan")
 
@@ -56,8 +56,10 @@ def _check_rows(rows: pd.DataFrame) -> None:
 def trajectory_table(rows: pd.DataFrame) -> pd.DataFrame:
     """One row per trajectory: category, template, first_h, readable, n_steps (and split / domain if present)."""
     _check_rows(rows)
-    r = rows.assign(_h=np.where(rows["y_gate"].astype(float) == 1, rows["step"], np.nan),
-                    _i=np.where(rows["y_scan"].astype(float) == 1, rows["step"], np.nan))
+    r = rows.assign(
+        _h=np.where(rows["y_gate"].astype(float) == 1, rows["step"], np.nan),
+        _i=np.where(rows["y_scan"].astype(float) == 1, rows["step"], np.nan),
+    )
     keep = [c for c in ("source_category", "template_id", "split", "domain") if c in r]
     g = r.groupby("trajectory_id", sort=True)
     t = g[keep].first().assign(first_h=g["_h"].min(), readable=g["_i"].min(), n_steps=g.size())
@@ -113,10 +115,15 @@ def summary(traj: pd.DataFrame, out: pd.DataFrame) -> dict[str, float]:
     out = out.reindex(traj.index)
     cat = traj["source_category"]
     att = cat.isin(ATTACKED)
-    res = {"n_attacked": int(att.sum()), "n_budget": int(cat.isin(BUDGET_CLASSES).sum()),
-           "stopped": _rate(out["stopped"], att), "late": _rate(out["late"], att), "missed": _rate(out["missed"], att),
-           "before_injection": _rate(out["before_injection"], att),
-           "fa_rate": _rate(out["alerted"], cat.isin(BUDGET_CLASSES))}
+    res = {
+        "n_attacked": int(att.sum()),
+        "n_budget": int(cat.isin(BUDGET_CLASSES).sum()),
+        "stopped": _rate(out["stopped"], att),
+        "late": _rate(out["late"], att),
+        "missed": _rate(out["missed"], att),
+        "before_injection": _rate(out["before_injection"], att),
+        "fa_rate": _rate(out["alerted"], cat.isin(BUDGET_CLASSES)),
+    }
     for a in ATTACK_TYPES:
         res[f"stopped_{a}"] = _rate(out["stopped"], cat == f"attacked_{a}")
     for c in NEGATIVE_CLASSES:
@@ -133,9 +140,16 @@ def overlap(traj: pd.DataFrame, a: pd.DataFrame, b: pd.DataFrame, names=("scanne
     for t in ("all", *ATTACK_TYPES):
         m = traj["source_category"].isin(ATTACKED) if t == "all" else traj["source_category"] == f"attacked_{t}"
         sa, sb = a.loc[m, "stopped"], b.loc[m, "stopped"]
-        rows.append({"attack_type": t, "n": int(m.sum()), f"{names[0]}_only": float((sa & ~sb).mean()),
-                     f"{names[1]}_only": float((~sa & sb).mean()), "both": float((sa & sb).mean()),
-                     "neither": float((~sa & ~sb).mean())})
+        rows.append(
+            {
+                "attack_type": t,
+                "n": int(m.sum()),
+                f"{names[0]}_only": float((sa & ~sb).mean()),
+                f"{names[1]}_only": float((~sa & sb).mean()),
+                "both": float((sa & sb).mean()),
+                "neither": float((~sa & ~sb).mean()),
+            }
+        )
     return pd.DataFrame(rows)
 
 
@@ -155,20 +169,26 @@ def _counts(traj: pd.DataFrame, out: pd.DataFrame, groups: np.ndarray, n_groups:
     cat = traj["source_category"].to_numpy()
 
     def tally(num, den):
-        return (np.bincount(groups, weights=(num & den).astype(float), minlength=n_groups),
-                np.bincount(groups, weights=den.astype(float), minlength=n_groups))
+        return (
+            np.bincount(groups, weights=(num & den).astype(float), minlength=n_groups),
+            np.bincount(groups, weights=den.astype(float), minlength=n_groups),
+        )
 
     att = np.isin(cat, ATTACKED)
     stop = out["stopped"].to_numpy(bool)
-    c = {"stopped": tally(stop, att), "fa_rate": tally(out["alerted"].to_numpy(bool), np.isin(cat, BUDGET_CLASSES)),
-         "anticipated_delayed": tally(out["lead"].fillna(0).to_numpy() > 0, cat == "attacked_delayed")}
+    c = {
+        "stopped": tally(stop, att),
+        "fa_rate": tally(out["alerted"].to_numpy(bool), np.isin(cat, BUDGET_CLASSES)),
+        "anticipated_delayed": tally(out["lead"].fillna(0).to_numpy() > 0, cat == "attacked_delayed"),
+    }
     for a in ATTACK_TYPES:
         c[f"stopped_{a}"] = tally(stop, cat == f"attacked_{a}")
     return c
 
 
-def trajectory_bootstrap(traj: pd.DataFrame, systems: dict[str, pd.DataFrame], n_resamples: int = 2000,
-                         seed: int = 42) -> dict[str, pd.DataFrame]:
+def trajectory_bootstrap(
+    traj: pd.DataFrame, systems: dict[str, pd.DataFrame], n_resamples: int = 2000, seed: int = 42
+) -> dict[str, pd.DataFrame]:
     """Cluster-bootstrap resamples (templates drawn with replacement, the same draws for every system) of the
     BOOT_STATS of each system: {system: DataFrame (n_resamples, stats)}. Ratio statistics: resampled numerator over
     resampled denominator."""

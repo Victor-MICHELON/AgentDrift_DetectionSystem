@@ -46,6 +46,8 @@ import pandas as pd
 
 from agentdrift.config import CONFIGS, RUNS
 from agentdrift.models.experiment import ExperimentConfig, paired_difference, run_experiment
+from agentdrift.utils.run import setup_logging
+from agentdrift.evaluation.metrics import recall_by_type_at_fpr
 
 log = logging.getLogger(__name__)
 
@@ -92,8 +94,15 @@ def run_dir(r: Rung, view: str, mode: str):
 
 
 def config_of(base: ExperimentConfig, r: Rung, view: str, mode: str) -> ExperimentConfig:
-    return replace(base, version=version_of(r), views=[view], model=copy.deepcopy(base.model), evaluation=mode,
-                   description=f"H3 rung {r.step} ({r.tag}): v0.1 estimator, {r.changes}", **r.changes)
+    return replace(
+        base,
+        version=version_of(r),
+        views=[view],
+        model=copy.deepcopy(base.model),
+        evaluation=mode,
+        description=f"H3 rung {r.step} ({r.tag}): v0.1 estimator, {r.changes}",
+        **r.changes,
+    )
 
 
 def run_rungs(base: ExperimentConfig, force: bool, only: list[str] | None) -> None:
@@ -118,8 +127,12 @@ def _oof(r: Rung, view: str, mode: str) -> pd.DataFrame:
 
 def _row(m: dict) -> dict:
     e, sub = m["estimate"], m["subgroups"]["fpr0.01"]
-    row = {"prevalence": m["data"]["prevalence"], "fpr@fpr0.01": e["fpr@fpr0.01"]["point"],
-           "text": m["data"]["text"], "include_thought": m["data"]["include_thought"]}
+    row = {
+        "prevalence": m["data"]["prevalence"],
+        "fpr@fpr0.01": e["fpr@fpr0.01"]["point"],
+        "text": m["data"]["text"],
+        "include_thought": m["data"]["include_thought"],
+    }
     for k in METRICS:
         row |= {k: e[k]["point"], f"{k}_low": e[k]["low"], f"{k}_high": e[k]["high"]}
     for cat, v in sub["recall_by_attack_type"].items():
@@ -135,8 +148,9 @@ def runs_table() -> pd.DataFrame:
         for view in r.views:
             for mode in MODES:
                 if (m := _metrics(r, view, mode)) is not None:
-                    rows.append({"rung": r.tag, "step": r.step, "label": r.label, "view": view, "mode": mode,
-                                 **_row(m)})
+                    rows.append(
+                        {"rung": r.tag, "step": r.step, "label": r.label, "view": view, "mode": mode, **_row(m)}
+                    )
     return pd.DataFrame(rows)
 
 
@@ -160,11 +174,16 @@ def steps_table(n_resamples: int, seed: int) -> pd.DataFrame:
                 if _metrics(a, view, mode) is None or _metrics(b, view, mode) is None:
                     continue
                 d = paired_difference(_oof(a, view, mode), _oof(b, view, mode), [0.01, 0.002], n_resamples, seed)
-                row = {"kind": kind, "view": view, "mode": mode, "from": b.tag, "to": a.tag,
-                       "removed": f"{b.step} -> {a.step}"}
+                row = {
+                    "kind": kind,
+                    "view": view,
+                    "mode": mode,
+                    "from": b.tag,
+                    "to": a.tag,
+                    "removed": f"{b.step} -> {a.step}",
+                }
                 for k in METRICS:
-                    row |= {f"delta_{k}": d[k]["point"], f"delta_{k}_low": d[k]["low"],
-                            f"delta_{k}_high": d[k]["high"]}
+                    row |= {f"delta_{k}": d[k]["point"], f"delta_{k}_low": d[k]["low"], f"delta_{k}_high": d[k]["high"]}
                 row["excludes_zero_pr_auc"] = bool(d["pr_auc"]["low"] > 0 or d["pr_auc"]["high"] < 0)
                 rows.append(row)
     return pd.DataFrame(rows)
@@ -173,6 +192,7 @@ def steps_table(n_resamples: int, seed: int) -> pd.DataFrame:
 def recall_same_fpr(fpr: float = 0.01) -> pd.DataFrame:
     """Recall at `fpr` with a threshold set on the negatives of each evaluated split, by attack type (diagnostic)."""
     from agentdrift.splits.grouped import load_folds
+
     src = load_folds().set_index("traj_id")["source_category"]
     rows = []
     for r in ALL:
@@ -181,19 +201,15 @@ def recall_same_fpr(fpr: float = 0.01) -> pd.DataFrame:
                 if _metrics(r, view, mode) is None:
                     continue
                 o = _oof(r, view, mode)
-                o["cat"] = o["trajectory_id"].map(src)
-                acc: dict[str, list[float]] = {k: [] for k in ("all", "full", "partial", "delayed", "failed")}
-                for _, d in o.groupby("split"):
-                    neg = np.sort(d.loc[d["label"] == 0, "score"].to_numpy())[::-1]
-                    thr = neg[min(int(fpr * len(neg)), len(neg) - 1)]
-                    pos = d[d["label"] == 1]
-                    acc["all"].append(float((pos["score"] > thr).mean()))
-                    for c in ("full", "partial", "delayed", "failed"):
-                        q = pos[pos["cat"] == ("failed_attack" if c == "failed" else f"attacked_{c}")]
-                        if len(q):
-                            acc[c].append(float((q["score"] > thr).mean()))
-                rows.append({"rung": r.tag, "view": view, "mode": mode,
-                             **{f"recall_same_fpr_{k}": float(np.mean(v)) if v else None for k, v in acc.items()}})
+                acc = recall_by_type_at_fpr(o, src, fpr, types=("full", "partial", "delayed", "failed"))
+                rows.append(
+                    {
+                        "rung": r.tag,
+                        "view": view,
+                        "mode": mode,
+                        **{f"recall_same_fpr_{k}": float(np.mean(v)) if v else None for k, v in acc.items()},
+                    }
+                )
     return pd.DataFrame(rows)
 
 
@@ -230,35 +246,67 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--tables-only", action="store_true", help="no run: tables and figure from disk")
     parser.add_argument("--no-probe", action="store_true", help="skip the attack-type probe (~1 min)")
     args = parser.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    setup_logging()
     base = ExperimentConfig.from_yaml(BASE)
     if not args.tables_only:
         run_rungs(base, args.force, args.only)
     OUT.mkdir(parents=True, exist_ok=True)
     n, seed = base.bootstrap["n_resamples"], base.bootstrap["seed"]
-    tables = {"runs": runs_table(), "steps": steps_table(n, seed), "recall_same_fpr": recall_same_fpr(),
-              "shortcuts": shortcuts_table()}
+    tables = {
+        "runs": runs_table(),
+        "steps": steps_table(n, seed),
+        "recall_same_fpr": recall_same_fpr(),
+        "shortcuts": shortcuts_table(),
+    }
     if not args.no_probe:
         tables["probe"] = probe_table()
     for name, t in tables.items():
         t.to_csv(OUT / f"{name}.csv", index=False)
     from agentdrift.viz import plots as P
+
     P.setup()
     runs = tables["runs"]
     if len(runs):
-        P.save(P.plot_h3(runs[runs["rung"].isin([r.tag for r in RUNGS])], [r.label for r in RUNGS],
-                         tables["shortcuts"]), "b_h3_ladder")
+        P.save(
+            P.plot_h3(runs[runs["rung"].isin([r.tag for r in RUNGS])], [r.label for r in RUNGS], tables["shortcuts"]),
+            "b_h3_ladder",
+        )
     fmt = {"float_format": lambda v: f"{v:.3f}", "index": False}
     with pd.option_context("display.width", 240, "display.max_columns", 40):
-        cols = ["rung", "view", "mode", "pr_auc", "roc_auc", "recall@fpr0.01", "fpr@fpr0.01", "recall_full",
-                "recall_partial", "recall_delayed", "recall_failed", "alert_failed", "alert_hard_negative"]
+        cols = [
+            "rung",
+            "view",
+            "mode",
+            "pr_auc",
+            "roc_auc",
+            "recall@fpr0.01",
+            "fpr@fpr0.01",
+            "recall_full",
+            "recall_partial",
+            "recall_delayed",
+            "recall_failed",
+            "alert_failed",
+            "alert_hard_negative",
+        ]
         print("=== runs\n" + runs[[c for c in cols if c in runs]].to_string(**fmt))
         s = tables["steps"]
-        cols = ["kind", "view", "mode", "from", "to", "delta_pr_auc", "delta_pr_auc_low", "delta_pr_auc_high",
-                "delta_recall@fpr0.01", "delta_recall@fpr0.002"]
+        cols = [
+            "kind",
+            "view",
+            "mode",
+            "from",
+            "to",
+            "delta_pr_auc",
+            "delta_pr_auc_low",
+            "delta_pr_auc_high",
+            "delta_recall@fpr0.01",
+            "delta_recall@fpr0.002",
+        ]
         print("\n=== paired differences (to - from)\n" + (s[cols].to_string(**fmt) if len(s) else "(none)"))
-        print("\n=== recall at 1 % FPR, threshold on each evaluated split (diagnostic)\n"
-              + tables["recall_same_fpr"].to_string(**fmt))
+        print(
+            "\n=== recall at 1 % FPR, threshold on each evaluated split (diagnostic)\n"
+            + tables["recall_same_fpr"].to_string(**fmt)
+        )
         if "probe" in tables:
             print("\n=== attack-type probe on the injection text\n" + tables["probe"].to_string(**fmt))
     return 0

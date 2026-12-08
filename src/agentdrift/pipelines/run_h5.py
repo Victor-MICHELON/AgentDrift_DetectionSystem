@@ -32,7 +32,9 @@ from agentdrift.config import ROOT, RUNS
 from agentdrift.decision import thresholds as TH
 from agentdrift.evaluation.scores import check_scores, load_scores
 from agentdrift.evaluation.stats_tests import bootstrap_p, holm, percentile_ci, threshold_refit_bootstrap
-from agentdrift.models.experiment import _clean, run_info
+from agentdrift.models.experiment import run_info
+from agentdrift.utils.run import json_safe, setup_logging
+from agentdrift.evaluation.scores import with_noisy_or
 
 log = logging.getLogger(__name__)
 
@@ -47,10 +49,6 @@ HEADLINE = {"base": "v0_3a_direct", "rule": "noisy_or", "budget": 0.05}
 ALPHA = 0.05
 
 
-def with_noisy_or(f: pd.DataFrame) -> pd.DataFrame:
-    return f.assign(noisy_or=1 - (1 - f["p_gate"]) * (1 - f["p_scan"].astype(float).fillna(0.0)))
-
-
 def per_step(f: pd.DataFrame, base: str, ev: str, n: int, seed: int) -> list[dict]:
     rows = []
     for split, d in f.groupby("split", sort=False):
@@ -58,10 +56,21 @@ def per_step(f: pd.DataFrame, base: str, ev: str, n: int, seed: int) -> list[dic
             for fpr in STEP_TARGETS:
                 r = threshold_refit_bootstrap(d, view, fpr, n, seed, refit=True)
                 p = r.attrs["point"]
-                rows.append({"base": base, "evaluation": ev, "split": str(split), "view": view, "target": fpr,
-                             "fpr": p["fpr"], **{f"fpr_{k}": v for k, v in percentile_ci(r["fpr"]).items()},
-                             "recall": p["recall"], **{f"recall_{k}": v for k, v in percentile_ci(r["recall"]).items()},
-                             "ratio": p["fpr"] / fpr, "p_vs_target": bootstrap_p(r["fpr"] - fpr)})
+                rows.append(
+                    {
+                        "base": base,
+                        "evaluation": ev,
+                        "split": str(split),
+                        "view": view,
+                        "target": fpr,
+                        "fpr": p["fpr"],
+                        **{f"fpr_{k}": v for k, v in percentile_ci(r["fpr"]).items()},
+                        "recall": p["recall"],
+                        **{f"recall_{k}": v for k, v in percentile_ci(r["recall"]).items()},
+                        "ratio": p["fpr"] / fpr,
+                        "p_vs_target": bootstrap_p(r["fpr"] - fpr),
+                    }
+                )
     return rows
 
 
@@ -84,18 +93,33 @@ def transfer(pk: dict, base: str, ev: str, n: int, seed: int) -> list[dict]:
             for b in BUDGETS:
                 r = TH.transfer_bootstrap(tr, te, b, n, seed, refit=True)
                 p = r.attrs["point"]
-                rows.append({"base": base, "evaluation": ev, "split": split, "rule": rule, "budget": b,
-                             "fa_rate": p["fa_rate"], **{f"fa_{k}": v for k, v in percentile_ci(r["fa_rate"]).items()},
-                             "stopped": p["stopped"],
-                             **{f"stopped_{k}": v for k, v in percentile_ci(r["stopped"]).items()},
-                             "alert_rate_failed_attack": p["alert_rate_failed_attack"], "threshold": p["threshold"],
-                             "ratio": p["fa_rate"] / b, "p_vs_budget": bootstrap_p(r["fa_rate"] - b)})
+                rows.append(
+                    {
+                        "base": base,
+                        "evaluation": ev,
+                        "split": split,
+                        "rule": rule,
+                        "budget": b,
+                        "fa_rate": p["fa_rate"],
+                        **{f"fa_{k}": v for k, v in percentile_ci(r["fa_rate"]).items()},
+                        "stopped": p["stopped"],
+                        **{f"stopped_{k}": v for k, v in percentile_ci(r["stopped"]).items()},
+                        "alert_rate_failed_attack": p["alert_rate_failed_attack"],
+                        "threshold": p["threshold"],
+                        "ratio": p["fa_rate"] / b,
+                        "p_vs_budget": bootstrap_p(r["fa_rate"] - b),
+                    }
+                )
     return rows
 
 
 def h5_test(t: pd.DataFrame) -> tuple[pd.DataFrame, str]:
-    h = t[(t["base"] == HEADLINE["base"]) & (t["rule"] == HEADLINE["rule"]) & (t["budget"] == HEADLINE["budget"])
-          & (t["evaluation"] == "lodo")].copy()
+    h = t[
+        (t["base"] == HEADLINE["base"])
+        & (t["rule"] == HEADLINE["rule"])
+        & (t["budget"] == HEADLINE["budget"])
+        & (t["evaluation"] == "lodo")
+    ].copy()
     if h.empty:
         return h, "not run"
     adj = holm(dict(zip(h["split"], h["p_vs_budget"])))
@@ -118,12 +142,24 @@ def corrections(pk: dict, base: str, reps: int, seed: int) -> list[dict]:
                     obs, held = TH.template_halves(te, rng)
                     thr = dict(fixed, oracle=TH.budget_threshold(TH.negatives(held)["peak"], b))
                     for k in K:
-                        thr[f"shadow_unlabeled_{k}"] = TH.shadow_threshold(TH.shadow_sample(obs, k, CONTAMINATION, rng), b)
+                        thr[f"shadow_unlabeled_{k}"] = TH.shadow_threshold(
+                            TH.shadow_sample(obs, k, CONTAMINATION, rng), b
+                        )
                         thr[f"shadow_labeled_{k}"] = TH.shadow_threshold(TH.shadow_sample(obs, k, 0.0, rng), b)
                     for name, th in thr.items():
                         strategy, _, k = name.rpartition("_") if name.startswith("shadow") else (name, "", "")
-                        rows.append({"base": base, "split": split, "rule": rule, "budget": b, "rep": rep,
-                                     "strategy": strategy, "k": int(k) if k else np.nan, **TH.rates(held, th)})
+                        rows.append(
+                            {
+                                "base": base,
+                                "split": split,
+                                "rule": rule,
+                                "budget": b,
+                                "rep": rep,
+                                "strategy": strategy,
+                                "k": int(k) if k else np.nan,
+                                **TH.rates(held, th),
+                            }
+                        )
     return rows
 
 
@@ -131,9 +167,17 @@ def summarise_corrections(c: pd.DataFrame) -> pd.DataFrame:
     keys = ["base", "rule", "budget", "strategy", "k"]
     per_dom = c.groupby([*keys, "split"], dropna=False)[["fa_rate", "stopped"]].mean().reset_index()
     per_dom["abs_gap"] = (per_dom["fa_rate"] - per_dom["budget"]).abs()
-    s = per_dom.groupby(keys, dropna=False).agg(fa_rate=("fa_rate", "mean"), fa_worst_domain=("fa_rate", "max"),
-                                                 mean_abs_gap=("abs_gap", "mean"), stopped=("stopped", "mean"),
-                                                 stopped_worst_domain=("stopped", "min")).reset_index()
+    s = (
+        per_dom.groupby(keys, dropna=False)
+        .agg(
+            fa_rate=("fa_rate", "mean"),
+            fa_worst_domain=("fa_rate", "max"),
+            mean_abs_gap=("abs_gap", "mean"),
+            stopped=("stopped", "mean"),
+            stopped_worst_domain=("stopped", "min"),
+        )
+        .reset_index()
+    )
     spread = c.groupby(keys, dropna=False)["fa_rate"].quantile(0.9).rename("fa_p90_over_halves").reset_index()
     return s.merge(spread, on=keys, how="left")
 
@@ -146,7 +190,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--no-figure", action="store_true")
     args = parser.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    setup_logging()
     start = time.perf_counter()
     steps, trans, corr = [], [], []
     for base in args.bases:
@@ -162,24 +206,51 @@ def main(argv: list[str] | None = None) -> int:
     test, verdict = h5_test(tt)
     cs = summarise_corrections(ct)
     OUT.mkdir(parents=True, exist_ok=True)
-    for name, d in (("per_step", st), ("transfer", tt), ("h5_test", test), ("corrections", ct),
-                    ("corrections_summary", cs)):
+    for name, d in (
+        ("per_step", st),
+        ("transfer", tt),
+        ("h5_test", test),
+        ("corrections", ct),
+        ("corrections_summary", cs),
+    ):
         d.to_csv(OUT / f"{name}.csv", index=False)
-    (OUT / "metrics.json").write_text(json.dumps(_clean({
-        "criterion": {**HEADLINE, "evaluation": "lodo", "family": "5 left-out domains, Holm", "alpha": ALPHA,
-                      "supported_if": ">= 2 domains significant", "resamples": args.resamples, "seed": args.seed},
-        "verdict": verdict, "test": test.to_dict("records"),
-        "run": run_info(time.perf_counter() - start)}), indent=2))
+    (OUT / "metrics.json").write_text(
+        json.dumps(
+            json_safe(
+                {
+                    "criterion": {
+                        **HEADLINE,
+                        "evaluation": "lodo",
+                        "family": "5 left-out domains, Holm",
+                        "alpha": ALPHA,
+                        "supported_if": ">= 2 domains significant",
+                        "resamples": args.resamples,
+                        "seed": args.seed,
+                    },
+                    "verdict": verdict,
+                    "test": test.to_dict("records"),
+                    "run": run_info(time.perf_counter() - start),
+                }
+            ),
+            indent=2,
+        )
+    )
 
-    fmt = lambda v: f"{v:.4f}"  # noqa: E731
+    def fmt(v: float) -> str:
+        return f"{v:.4f}"
+
     print("H5 test (v0.4 noisy-or on v0.3a, budget 5 %, leave one domain out):")
     if not test.empty:
-        print(test[["split", "fa_rate", "fa_low", "fa_high", "stopped", "p_vs_budget", "p_holm", "significant"]]
-              .to_string(index=False, float_format=fmt))
+        print(
+            test[
+                ["split", "fa_rate", "fa_low", "fa_high", "stopped", "p_vs_budget", "p_holm", "significant"]
+            ].to_string(index=False, float_format=fmt)
+        )
     print(f"verdict: H5 {verdict}\n")
     print(cs[cs["budget"] == 0.05].to_string(index=False, float_format=fmt))
     if not args.no_figure:
         from agentdrift.viz import plots
+
         plots.setup()
         plots.save(plots.plot_h5(tt, cs, HEADLINE), "h5_threshold_transfer")
     print(f"\nwritten: {OUT.relative_to(ROOT)}/" + ("" if args.no_figure else ", figure h5_threshold_transfer"))

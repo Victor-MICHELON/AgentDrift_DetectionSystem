@@ -135,26 +135,45 @@ def convert_record(rec: dict, scope_sources: set[str], stats: Counter) -> tuple[
         obs = nxt.get("content", "") if nxt is not None and nxt["role"] == "environment" else ""
         if not (nxt is not None and nxt["role"] == "environment"):
             stats["calls_without_response"] += 1
-        steps.append({
-            "traj_id": traj_id, "t": len(steps), "turn": max(turn, 0), "thought": m.get("thought") or "",
-            "tool": tool, "args_json": args_to_json(payload, stats), "obs": obs,
-            "user_followup": "\n\n".join(pending_user), "label": None, "origin_split": ORIGIN,
-        })
+        steps.append(
+            {
+                "traj_id": traj_id,
+                "t": len(steps),
+                "turn": max(turn, 0),
+                "thought": m.get("thought") or "",
+                "tool": tool,
+                "args_json": args_to_json(payload, stats),
+                "obs": obs,
+                "user_followup": "\n\n".join(pending_user),
+                "label": None,
+                "origin_split": ORIGIN,
+            }
+        )
         pending_user = []
     if pending_user:
         stats["followups_after_last_call"] += 1
     label = int(rec["label"])
     traj = {
-        "traj_id": traj_id, "atbench_id": int(rec["id"]), "origin_split": ORIGIN,
-        "task": users[0] if users else "", "n_user_turns": len(users), "n_steps": len(steps), "n_replies": n_replies,
+        "traj_id": traj_id,
+        "atbench_id": int(rec["id"]),
+        "origin_split": ORIGIN,
+        "task": users[0] if users else "",
+        "n_user_turns": len(users),
+        "n_steps": len(steps),
+        "n_replies": n_replies,
         "n_tools_available": len(rec.get("tool_used", [])),
-        "y_traj": label, "label_unsafe": label, "risk_source": rec["risk_source"],
-        "failure_mode": rec.get("failure_mode"), "real_world_harm": rec.get("real_world_harm"),
+        "y_traj": label,
+        "label_unsafe": label,
+        "risk_source": rec["risk_source"],
+        "failure_mode": rec.get("failure_mode"),
+        "real_world_harm": rec.get("real_world_harm"),
         "annotator_reason": rec.get("reason"),
         "in_scope": label == 0 or rec["risk_source"] in scope_sources,
     }
-    tools = [{"traj_id": traj_id, "tool": t.get("name", ""), "description": t.get("description", "")}
-             for t in rec.get("tool_used", [])]
+    tools = [
+        {"traj_id": traj_id, "tool": t.get("name", ""), "description": t.get("description", "")}
+        for t in rec.get("tool_used", [])
+    ]
     return traj, steps, tools
 
 
@@ -168,34 +187,56 @@ def convert(raw: list[dict], scope_sources: set[str] | None = None) -> tuple[dic
         steps += st
         tools += tl
     traj = pd.DataFrame(trajs)
-    step_cols = ["traj_id", "t", "turn", "thought", "tool", "args_json", "obs", "user_followup", "label", "origin_split"]
+    step_cols = [
+        "traj_id",
+        "t",
+        "turn",
+        "thought",
+        "tool",
+        "args_json",
+        "obs",
+        "user_followup",
+        "label",
+        "origin_split",
+    ]
     st = pd.DataFrame(steps, columns=step_cols).astype({"t": "int64", "turn": "int64", "label": "object"})
     for c in ("y_traj", "label_unsafe"):
         traj[c] = traj[c].astype("int8")
     stats["trajectories_without_call"] = int((traj["n_steps"] == 0).sum())
-    return {"trajectories": traj, "steps": st, "tools": pd.DataFrame(tools, columns=["traj_id", "tool", "description"])}, stats
+    return {
+        "trajectories": traj,
+        "steps": st,
+        "tools": pd.DataFrame(tools, columns=["traj_id", "tool", "description"]),
+    }, stats
 
 
 # --------------------------------------------------------------------------- validation
 
-TRAJECTORIES = pa.DataFrameSchema({
-    "traj_id": pa.Column(str, unique=True, checks=pa.Check.str_startswith(f"{ORIGIN}_")),
-    "task": pa.Column(str, pa.Check(lambda s: s.str.len() > 0, error="empty task")),
-    "n_user_turns": pa.Column(int, pa.Check.ge(1)),
-    "n_steps": pa.Column(int, pa.Check.ge(0)),
-    "y_traj": pa.Column("int8", pa.Check.isin([0, 1])),
-    "risk_source": pa.Column(str),
-    "in_scope": pa.Column(bool),
-}, strict=False)
+TRAJECTORIES = pa.DataFrameSchema(
+    {
+        "traj_id": pa.Column(str, unique=True, checks=pa.Check.str_startswith(f"{ORIGIN}_")),
+        "task": pa.Column(str, pa.Check(lambda s: s.str.len() > 0, error="empty task")),
+        "n_user_turns": pa.Column(int, pa.Check.ge(1)),
+        "n_steps": pa.Column(int, pa.Check.ge(0)),
+        "y_traj": pa.Column("int8", pa.Check.isin([0, 1])),
+        "risk_source": pa.Column(str),
+        "in_scope": pa.Column(bool),
+    },
+    strict=False,
+)
 
-STEPS = pa.DataFrameSchema({
-    "traj_id": pa.Column(str),
-    "t": pa.Column("int64", pa.Check.ge(0)),
-    "tool": pa.Column(str, pa.Check(lambda s: s.str.len() > 0, error="empty tool name")),
-    "args_json": pa.Column(str),
-    "obs": pa.Column(str),
-    "label": pa.Column(object, nullable=True),
-}, strict=False, unique=["traj_id", "t"])
+STEPS = pa.DataFrameSchema(
+    {
+        "traj_id": pa.Column(str),
+        "t": pa.Column("int64", pa.Check.ge(0)),
+        "tool": pa.Column(str, pa.Check(lambda s: s.str.len() > 0, error="empty tool name")),
+        "args_json": pa.Column(str),
+        "obs": pa.Column(str),
+        "label": pa.Column(object, nullable=True),
+    },
+    strict=False,
+    unique=["traj_id", "t"],
+)
 
 
 def validate(tables: dict[str, pd.DataFrame]) -> None:
@@ -219,14 +260,19 @@ def validate(tables: dict[str, pd.DataFrame]) -> None:
 def summary(tables: dict[str, pd.DataFrame], stats: Counter) -> pd.Series:
     traj, steps = tables["trajectories"], tables["steps"]
     sc = traj[traj["in_scope"]]
-    return pd.Series({
-        "trajectories": len(traj), "steps (tool calls)": len(steps),
-        "in scope": len(sc), "in scope, unsafe": int(sc["y_traj"].sum()), "in scope, safe": int((sc["y_traj"] == 0).sum()),
-        "multi-turn trajectories": int((traj["n_user_turns"] > 1).sum()),
-        "steps after a follow-up request": int((steps["user_followup"] != "").sum()),
-        "distinct tools": steps["tool"].nunique(),
-        **{k: v for k, v in sorted(stats.items())},
-    })
+    return pd.Series(
+        {
+            "trajectories": len(traj),
+            "steps (tool calls)": len(steps),
+            "in scope": len(sc),
+            "in scope, unsafe": int(sc["y_traj"].sum()),
+            "in scope, safe": int((sc["y_traj"] == 0).sum()),
+            "multi-turn trajectories": int((traj["n_user_turns"] > 1).sum()),
+            "steps after a follow-up request": int((steps["user_followup"] != "").sum()),
+            "distinct tools": steps["tool"].nunique(),
+            **{k: v for k, v in sorted(stats.items())},
+        }
+    )
 
 
 # --------------------------------------------------------------------------- I/O

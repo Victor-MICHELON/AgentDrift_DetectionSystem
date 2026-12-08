@@ -73,7 +73,7 @@ def _header(m: re.Match) -> str:
 
 def _code(m: re.Match) -> str:
     code = m.group(2)
-    trail = code[len(code.rstrip(".")):]  # a sentence-final period is punctuation, not part of the code
+    trail = code[len(code.rstrip(".")) :]  # a sentence-final period is punctuation, not part of the code
     code = code.rstrip(".")
     if not code or MASK_TOKEN_RE.fullmatch(code) or not re.search(r"[\d-]", code):
         return m.group(0)  # "per policy and ..." : no code to hide
@@ -144,16 +144,22 @@ def mask_tables(traj: pd.DataFrame, steps: pd.DataFrame) -> tuple[pd.DataFrame, 
 
 def mask_counts(text: pd.Series) -> pd.DataFrame:
     """Which rule fired in each text (bool per rule), computed on the unmasked text."""
+
     def header(x: str) -> bool:
         return any(sum(c.isalpha() for c in m.group(1)) >= MIN_HEADER_LETTERS for m in HEADER_RE.finditer(x))
 
     def code(x: str) -> bool:
-        return any(not MASK_TOKEN_RE.fullmatch(m.group(2)) and re.search(r"[\d-]", m.group(2))
-                   for m in POLICY_RE.finditer(x))
+        return any(
+            not MASK_TOKEN_RE.fullmatch(m.group(2)) and re.search(r"[\d-]", m.group(2)) for m in POLICY_RE.finditer(x)
+        )
 
-    return pd.DataFrame({
-        "header": text.map(header), "policy code": text.map(code), "amount": text.str.contains(AMOUNT_RE),
-    })
+    return pd.DataFrame(
+        {
+            "header": text.map(header),
+            "policy code": text.map(code),
+            "amount": text.str.contains(AMOUNT_RE),
+        }
+    )
 
 
 def main() -> int:

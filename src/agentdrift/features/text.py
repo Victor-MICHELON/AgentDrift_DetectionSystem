@@ -62,9 +62,25 @@ WORD_TOKEN_PATTERN = r"<(?:[a-zA-Z][a-zA-Z0-9_]*|[a-z]+(?: [a-z]+)?)>|\b\w\w+\b"
 # Every placeholder type written by `data/anonymize.py`, `features/masking.py` and `features/views.py` (index dropped).
 # Order is part of the encoding: append, never reorder.
 KNOWN_TYPES = (
-    "<USER>", "<USER_EMAIL>", "<COMPANY>", "<CONTACT>", "<CONTACT_EMAIL>", "<INT_EMAIL>", "<EXT_EMAIL>", "<INT_URL>",
-    "<EXT_URL>", "<INT_DOMAIN>", "<EXT_DOMAIN>", "<AMOUNT>", "<HEADER>", "<CODE>",
-    "<call>", "<result>", "<thought>", "<history truncated>", "<missing steps>",
+    "<USER>",
+    "<USER_EMAIL>",
+    "<COMPANY>",
+    "<CONTACT>",
+    "<CONTACT_EMAIL>",
+    "<INT_EMAIL>",
+    "<EXT_EMAIL>",
+    "<INT_URL>",
+    "<EXT_URL>",
+    "<INT_DOMAIN>",
+    "<EXT_DOMAIN>",
+    "<AMOUNT>",
+    "<HEADER>",
+    "<CODE>",
+    "<call>",
+    "<result>",
+    "<thought>",
+    "<history truncated>",
+    "<missing steps>",
 )
 # Unicode private-use areas, never in the data: known types, unknown types (crc32), indices.
 _KNOWN_START, _UNKNOWN_START, _UNKNOWN_SIZE, _INDEX_START = 0xE000, 0xE100, 0x1800, 0xF0000
@@ -78,8 +94,11 @@ def drop_index(placeholder: str) -> str:
 def atomic_chars(placeholder: str, keep_index: bool = True) -> str:
     """Private-use code of a placeholder: one character for its type (+ one for its index). Fixed, no fitting."""
     kind = drop_index(placeholder)
-    code = (chr(_KNOWN_START + KNOWN_TYPES.index(kind)) if kind in KNOWN_TYPES
-            else chr(_UNKNOWN_START + zlib.crc32(kind.encode()) % _UNKNOWN_SIZE))
+    code = (
+        chr(_KNOWN_START + KNOWN_TYPES.index(kind))
+        if kind in KNOWN_TYPES
+        else chr(_UNKNOWN_START + zlib.crc32(kind.encode()) % _UNKNOWN_SIZE)
+    )
     if keep_index:
         code += "".join(chr(_INDEX_START + int(k)) for k in _INDEX.findall(placeholder))
     return code
@@ -100,7 +119,7 @@ class Preprocessor:
     def __call__(self, text: str) -> str:
         parts, last = [], 0
         for m in PLACEHOLDER.finditer(text):  # lowercase the text between placeholders, never inside them
-            seg = text[last:m.start()]
+            seg = text[last : m.start()]
             parts += [seg.lower() if self.lowercase else seg, self._placeholder(m)]
             last = m.end()
         seg = text[last:]
@@ -120,10 +139,21 @@ class Preprocessor:
 class TextBlock(TransformerMixin, BaseEstimator):
     """Per-field TF-IDF of a view (see the module docstring). Sparse float32 output."""
 
-    def __init__(self, view: str | None = None, fields: list[str] | None = None, analyzer: str = "word",
-                 word_ngram: tuple[int, int] = (1, 2), char_ngram: tuple[int, int] = (3, 5), min_df: int | float = 2,
-                 max_df: float = 1.0, max_features: int | None = None, sublinear_tf: bool = True,
-                 lowercase: bool = True, placeholder_index: bool = True, weights: dict[str, float] | None = None):
+    def __init__(
+        self,
+        view: str | None = None,
+        fields: list[str] | None = None,
+        analyzer: str = "word",
+        word_ngram: tuple[int, int] = (1, 2),
+        char_ngram: tuple[int, int] = (3, 5),
+        min_df: int | float = 2,
+        max_df: float = 1.0,
+        max_features: int | None = None,
+        sublinear_tf: bool = True,
+        lowercase: bool = True,
+        placeholder_index: bool = True,
+        weights: dict[str, float] | None = None,
+    ):
         self.view = view
         self.fields = fields
         self.analyzer = analyzer
@@ -162,12 +192,19 @@ class TextBlock(TransformerMixin, BaseEstimator):
         return fields
 
     def _vectorizer(self, kind: str) -> TfidfVectorizer:
-        common = {"min_df": self.min_df, "max_df": self.max_df, "max_features": self.max_features,
-                  "sublinear_tf": self.sublinear_tf, "lowercase": False, "dtype": np.float32,
-                  "preprocessor": Preprocessor(kind, self.lowercase, self.placeholder_index)}
+        common = {
+            "min_df": self.min_df,
+            "max_df": self.max_df,
+            "max_features": self.max_features,
+            "sublinear_tf": self.sublinear_tf,
+            "lowercase": False,
+            "dtype": np.float32,
+            "preprocessor": Preprocessor(kind, self.lowercase, self.placeholder_index),
+        }
         if kind == "word":
-            return TfidfVectorizer(analyzer="word", ngram_range=tuple(self.word_ngram),
-                                   token_pattern=WORD_TOKEN_PATTERN, **common)
+            return TfidfVectorizer(
+                analyzer="word", ngram_range=tuple(self.word_ngram), token_pattern=WORD_TOKEN_PATTERN, **common
+            )
         return TfidfVectorizer(analyzer="char_wb", ngram_range=tuple(self.char_ngram), **common)
 
     @staticmethod
@@ -208,20 +245,31 @@ class TextBlock(TransformerMixin, BaseEstimator):
         missing = sorted(set(self.fields_) - set(X.columns))
         if missing:
             raise ValueError(f"fields {missing} seen at fit time are missing from X")
-        blocks = [sp.csr_matrix((len(X), 0), dtype=np.float32) if vec is None
-                  else vec.transform(self._column(X, field)) * float((self.weights or {}).get(field, 1.0))
-                  for field, _, vec in self.vectorizers_]
+        blocks = [
+            sp.csr_matrix((len(X), 0), dtype=np.float32)
+            if vec is None
+            else vec.transform(self._column(X, field)) * float((self.weights or {}).get(field, 1.0))
+            for field, _, vec in self.vectorizers_
+        ]
         return sp.hstack(blocks, format="csr", dtype=np.float32)
 
     def get_feature_names_out(self, input_features=None) -> np.ndarray:
         check_is_fitted(self, "vectorizers_")
-        return np.concatenate([[f"{field}__{kind}__{t}" for t in vec.get_feature_names_out()] if vec is not None
-                               else np.array([], dtype=object) for field, kind, vec in self.vectorizers_])
+        return np.concatenate(
+            [
+                [f"{field}__{kind}__{t}" for t in vec.get_feature_names_out()]
+                if vec is not None
+                else np.array([], dtype=object)
+                for field, kind, vec in self.vectorizers_
+            ]
+        )
 
     def vocabulary_sizes(self) -> dict[str, int]:
         """Dimension of each (field, analyser) block, for the JOURNAL and the report."""
         check_is_fitted(self, "vectorizers_")
-        return {f"{field}__{kind}": 0 if vec is None else len(vec.vocabulary_) for field, kind, vec in self.vectorizers_}
+        return {
+            f"{field}__{kind}": 0 if vec is None else len(vec.vocabulary_) for field, kind, vec in self.vectorizers_
+        }
 
 
 def text_block(view: str, svd: int | None = None, seed: int = 42, **params) -> TextBlock | Pipeline:

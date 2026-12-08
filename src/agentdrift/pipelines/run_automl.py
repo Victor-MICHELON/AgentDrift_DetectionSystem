@@ -28,6 +28,8 @@ from agentdrift.config import CONFIGS, RUNS
 from agentdrift.models.experiment import ExperimentConfig, run_experiment
 from agentdrift.pipelines.run_baseline import comparison_rows
 from agentdrift.splits.grouped import load_folds
+from agentdrift.utils.run import setup_logging
+from agentdrift.evaluation.metrics import recall_by_type_at_fpr
 
 log = logging.getLogger(__name__)
 CONFIG = CONFIGS / "models" / "v0_2_automl.yaml"
@@ -54,17 +56,38 @@ def choices_tables() -> tuple[pd.DataFrame, pd.DataFrame]:
                 continue
             for f in m["folds"]:
                 s = f["selected"]
-                rows.append({"view": view, "mode": mode, "split": f["split"], "family": s["family"],
-                             "blocks": s["blocks"], "text": s["text"], "inner_pr_auc": s["inner_pr_auc"],
-                             "eval_pr_auc": f["pr_auc"], "complete": s["trials"]["complete"],
-                             "pruned": s["trials"]["pruned"], "failed": s["trials"]["failed"],
-                             "timeout_hit": s["timeout_hit"], "search_seconds": s["search_seconds"],
-                             "fold_seconds": f["seconds"],
-                             "params": json.dumps({k: v for k, v in s["params"].items()
-                                                   if k not in ("family", "blocks", "text")})})
+                rows.append(
+                    {
+                        "view": view,
+                        "mode": mode,
+                        "split": f["split"],
+                        "family": s["family"],
+                        "blocks": s["blocks"],
+                        "text": s["text"],
+                        "inner_pr_auc": s["inner_pr_auc"],
+                        "eval_pr_auc": f["pr_auc"],
+                        "complete": s["trials"]["complete"],
+                        "pruned": s["trials"]["pruned"],
+                        "failed": s["trials"]["failed"],
+                        "timeout_hit": s["timeout_hit"],
+                        "search_seconds": s["search_seconds"],
+                        "fold_seconds": f["seconds"],
+                        "params": json.dumps(
+                            {k: v for k, v in s["params"].items() if k not in ("family", "blocks", "text")}
+                        ),
+                    }
+                )
                 for fam, b in s["best_by_family"].items():
-                    fam_rows.append({"view": view, "mode": mode, "split": f["split"], "family": fam,
-                                     "inner_pr_auc": b["inner_pr_auc"], "blocks": b["params"]["blocks"]})
+                    fam_rows.append(
+                        {
+                            "view": view,
+                            "mode": mode,
+                            "split": f["split"],
+                            "family": fam,
+                            "inner_pr_auc": b["inner_pr_auc"],
+                            "blocks": b["params"]["blocks"],
+                        }
+                    )
     return pd.DataFrame(rows), pd.DataFrame(fam_rows)
 
 
@@ -93,19 +116,15 @@ def recall_same_fpr(fpr: float = 0.01) -> pd.DataFrame:
                 if not p.exists():
                     continue
                 o = pd.read_parquet(p)
-                o["cat"] = o["trajectory_id"].map(src)
-                acc: dict[str, list[float]] = {k: [] for k in ("all", "full", "partial", "delayed")}
-                for _, d in o.groupby("split"):
-                    neg = np.sort(d.loc[d["label"] == 0, "score"].to_numpy())[::-1]
-                    thr = neg[min(int(fpr * len(neg)), len(neg) - 1)]
-                    pos = d[d["label"] == 1]
-                    acc["all"].append(float((pos["score"] > thr).mean()))
-                    for c in ("full", "partial", "delayed"):
-                        q = pos[pos["cat"] == f"attacked_{c}"]
-                        if len(q):
-                            acc[c].append(float((q["score"] > thr).mean()))
-                rows.append({"version": version, "view": view, "mode": mode,
-                             **{f"recall_same_fpr_{k}": float(np.mean(v)) for k, v in acc.items()}})
+                acc = recall_by_type_at_fpr(o, src, fpr)
+                rows.append(
+                    {
+                        "version": version,
+                        "view": view,
+                        "mode": mode,
+                        **{f"recall_same_fpr_{k}": float(np.mean(v)) for k, v in acc.items()},
+                    }
+                )
     return pd.DataFrame(rows)
 
 
@@ -115,7 +134,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--force", action="store_true", help="rerun even if results exist")
     parser.add_argument("--modes", nargs="+", choices=MODES, default=list(MODES))
     args = parser.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    setup_logging()
     cfg = ExperimentConfig.from_yaml(CONFIG)
     if not args.tables_only:
         for mode in args.modes:
@@ -133,20 +152,43 @@ def main(argv: list[str] | None = None) -> int:
     (RUNS / "comparisons").mkdir(parents=True, exist_ok=True)
     comp.to_csv(RUNS / "comparisons" / "v0_2.csv", index=False)
     from agentdrift.viz import plots as P
+
     P.setup()
     if len(comp):
         P.save(P.plot_baselines(comp), "b_v02_comparison")
     fmt = {"float_format": lambda v: f"{v:.3f}", "index": False}
     with pd.option_context("display.width", 240, "display.max_columns", 30, "display.max_colwidth", 70):
-        print("=== choices per outer split\n" + (choices.drop(columns=["params"]).to_string(**fmt) if len(choices)
-                                                  else "(no v0.2 run yet)"))
+        print(
+            "=== choices per outer split\n"
+            + (choices.drop(columns=["params"]).to_string(**fmt) if len(choices) else "(no v0.2 run yet)")
+        )
         if len(families):
-            print("\n=== best inner PR-AUC per family (mean over outer splits)\n"
-                  + families.groupby(["view", "mode", "family"])["inner_pr_auc"].agg(["mean", "min", "max", "size"])
-                  .reset_index().to_string(**fmt))
-        cols = [c for c in ("version", "view", "evaluation", "pr_auc", "roc_auc", "recall@fpr0.01", "fpr@fpr0.01",
-                            "recall@fpr0.002", "delta_pr_auc", "delta_pr_auc_low", "delta_pr_auc_high",
-                            "delta_recall@fpr0.01", "delta_recall@fpr0.002") if c in comp]
+            print(
+                "\n=== best inner PR-AUC per family (mean over outer splits)\n"
+                + families.groupby(["view", "mode", "family"])["inner_pr_auc"]
+                .agg(["mean", "min", "max", "size"])
+                .reset_index()
+                .to_string(**fmt)
+            )
+        cols = [
+            c
+            for c in (
+                "version",
+                "view",
+                "evaluation",
+                "pr_auc",
+                "roc_auc",
+                "recall@fpr0.01",
+                "fpr@fpr0.01",
+                "recall@fpr0.002",
+                "delta_pr_auc",
+                "delta_pr_auc_low",
+                "delta_pr_auc_high",
+                "delta_recall@fpr0.01",
+                "delta_recall@fpr0.002",
+            )
+            if c in comp
+        ]
         print("\n=== comparison (paired difference to v0.1)\n" + comp[cols].to_string(**fmt))
         print("\n=== recall at 1 % FPR, threshold on each evaluated split (diagnostic)\n" + same.to_string(**fmt))
     return 0

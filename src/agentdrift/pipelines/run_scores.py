@@ -22,8 +22,9 @@ import time
 
 from agentdrift.config import ROOT, RUNS
 from agentdrift.evaluation import scores as S
-from agentdrift.models.experiment import _clean, folds_fingerprints, run_info
+from agentdrift.models.experiment import folds_fingerprints, run_info
 from agentdrift.splits.grouped import load_folds
+from agentdrift.utils.run import json_safe, setup_logging
 
 log = logging.getLogger(__name__)
 
@@ -36,7 +37,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--evaluations", nargs="+", default=list(S.EVALUATIONS))
     parser.add_argument("--no-build", action="store_true", help="fail instead of building a missing table")
     args = parser.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    setup_logging()
     logging.getLogger("lightgbm").setLevel(logging.WARNING)
 
     start = time.perf_counter()
@@ -51,22 +52,27 @@ def main(argv: list[str] | None = None) -> int:
                 "rows": {p: int((f["part"] == p).sum()) for p in S.PARTS},
                 "splits": sorted(map(str, f["split"].unique())),
                 "trajectories": int(f["trajectory_id"].nunique()),
-                "problems": problems, "reproduction": rep, "ensemble_reproduction": ens,
+                "problems": problems,
+                "reproduction": rep,
+                "ensemble_reproduction": ens,
             }
             statuses = [v.get("status") for v in rep.values()] + [ens.get("status")]
             entry_ok = not problems and all(s == "ok" for s in statuses)
             ok &= entry_ok
             report["tables"][f"{base}__{ev}"] = entry
-            print(f"{base:14s} {ev:5s} rows train/eval {entry['rows']['train']:>7d}/{entry['rows']['eval']:>6d}  "
-                  f"problems {len(problems)}  "
-                  + "  ".join(f"{v} {r.get('status')} (max {r.get('max_abs_diff', float('nan')):.1e})"
-                              for v, r in rep.items())
-                  + f"  v0.4 {ens.get('status')} (max {ens.get('max_abs_diff', float('nan')):.1e})"
-                  + ("" if entry_ok else "  <-- STOP"))
+            print(
+                f"{base:14s} {ev:5s} rows train/eval {entry['rows']['train']:>7d}/{entry['rows']['eval']:>6d}  "
+                f"problems {len(problems)}  "
+                + "  ".join(
+                    f"{v} {r.get('status')} (max {r.get('max_abs_diff', float('nan')):.1e})" for v, r in rep.items()
+                )
+                + f"  v0.4 {ens.get('status')} (max {ens.get('max_abs_diff', float('nan')):.1e})"
+                + ("" if entry_ok else "  <-- STOP")
+            )
     report["all_ok"] = ok
     report["run"] = run_info(time.perf_counter() - start)
     OUT.mkdir(parents=True, exist_ok=True)
-    (OUT / "reproduction.json").write_text(json.dumps(_clean(report), indent=2))
+    (OUT / "reproduction.json").write_text(json.dumps(json_safe(report), indent=2))
     print(f"\nwritten: {(OUT / 'reproduction.json').relative_to(ROOT)} — {'all reproduced' if ok else 'MISMATCH'}")
     return 0 if ok else 1
 

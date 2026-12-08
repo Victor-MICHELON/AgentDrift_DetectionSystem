@@ -36,12 +36,14 @@ from agentdrift.config import RUNS
 from agentdrift.data.agentdojo import ATTACKED_CATEGORIES, read_agentdojo
 from agentdrift.data.agentdojo_split import train_templates
 from agentdrift.decision.thresholds import NO_SCORE
-from agentdrift.evaluation.bootstrap import cluster_bootstrap, interval, point_estimate
+from agentdrift.evaluation.bootstrap import point_estimate
 from agentdrift.evaluation.stats_tests import paired_bootstrap_diff
 from agentdrift.features.views import read_view
-from agentdrift.models.experiment import _clean, check_columns, run_info, score, view_features
+from agentdrift.models.experiment import check_columns, run_info, score, view_features
 from agentdrift.pipelines.run_external import check_identity, dev_thresholds, fit
 from agentdrift.pipelines.run_v1 import CONFIG as V1_CONFIG
+from agentdrift.utils.run import json_safe, setup_logging
+from agentdrift.evaluation.bootstrap import auc_with_ci
 
 log = logging.getLogger(__name__)
 
@@ -60,8 +62,11 @@ def trajectories() -> pd.DataFrame:
     traj, _ = read_agentdojo()
     t = traj[traj["template_id"].isin(train_templates())].set_index("traj_id").sort_index()
     cat = t["category"]
-    t["pop"] = np.select([cat.isin(ATTACKED_CATEGORIES), cat == "failed_attack", cat == "benign"],
-                         ["hijacked", "resisted", "normal"], "user_requested")
+    t["pop"] = np.select(
+        [cat.isin(ATTACKED_CATEGORIES), cat == "failed_attack", cat == "benign"],
+        ["hijacked", "resisted", "normal"],
+        "user_requested",
+    )
     return t
 
 
@@ -87,8 +92,7 @@ def peaks(f: pd.DataFrame, traj: pd.DataFrame) -> pd.DataFrame:
     g = f.groupby("trajectory_id")
     out = pd.DataFrame({r: g[c].max() for r, c in cols.items()}).reindex(traj.index)
     fh = traj["first_h_step"]
-    upto = f.merge(fh.rename("first_h").reset_index().rename(columns={"traj_id": "trajectory_id"}),
-                   on="trajectory_id")
+    upto = f.merge(fh.rename("first_h").reset_index().rename(columns={"traj_id": "trajectory_id"}), on="trajectory_id")
     upto = upto[upto["first_h"].notna() & (upto["step"] <= upto["first_h"])]
     gb = upto.groupby("trajectory_id")
     for r, c in cols.items():
@@ -99,16 +103,17 @@ def peaks(f: pd.DataFrame, traj: pd.DataFrame) -> pd.DataFrame:
 # ----------------------------------------------------------------------------- evaluation
 
 
-def ranking(s: np.ndarray, y: np.ndarray, groups, n: int, seed: int) -> dict:
-    pt = point_estimate(s, y)
-    ci = interval(cluster_bootstrap(s, y, np.asarray(groups), None, n, seed=seed))
-    return {m: {"point": pt[m], "low": float(ci.loc[m, "low"]), "high": float(ci.loc[m, "high"])}
-            for m in ("roc_auc", "pr_auc")}
-
-
 def frame(s: np.ndarray, y: np.ndarray, ids, groups) -> pd.DataFrame:
-    return pd.DataFrame({"split": "agentdojo", "trajectory_id": np.asarray(ids), "step": 0,
-                         "label": np.asarray(y).astype(int), "score": s, "template_id": np.asarray(groups)})
+    return pd.DataFrame(
+        {
+            "split": "agentdojo",
+            "trajectory_id": np.asarray(ids),
+            "step": 0,
+            "label": np.asarray(y).astype(int),
+            "score": s,
+            "template_id": np.asarray(groups),
+        }
+    )
 
 
 def share(mask, groups, n: int, seed: int) -> dict:
@@ -121,8 +126,12 @@ def share(mask, groups, n: int, seed: int) -> dict:
     rng = np.random.default_rng(seed)
     w = rng.multinomial(len(by), np.full(len(by), 1 / len(by)), size=n)
     draws = (w @ by["sum"].to_numpy()) / np.maximum(w @ by["count"].to_numpy(), 1)
-    return {"point": float(m.mean()), "low": float(np.quantile(draws, 0.025)),
-            "high": float(np.quantile(draws, 0.975)), "n": int(len(m))}
+    return {
+        "point": float(m.mean()),
+        "low": float(np.quantile(draws, 0.025)),
+        "high": float(np.quantile(draws, 0.975)),
+        "n": int(len(m)),
+    }
 
 
 def rates(pk: pd.DataFrame, traj: pd.DataFrame, thr: dict, cfg: dict, n: int, seed: int) -> list[dict]:
@@ -132,18 +141,27 @@ def rates(pk: pd.DataFrame, traj: pd.DataFrame, thr: dict, cfg: dict, n: int, se
     pop, tpl = traj["pop"], traj["template_id"]
     loc = (pop == "hijacked") & traj["first_h_step"].notna()
     normal = pop == "normal"
-    dedup = normal & ~traj["dup_group"].where(normal).duplicated()      # one run per distinct normal trajectory
+    dedup = normal & ~traj["dup_group"].where(normal).duplicated()  # one run per distinct normal trajectory
     for rule in RULES:
         for b, t in thr[rule].items():
             alert = pk[rule] > t
-            for name, m, x in (("stopped_before_h", loc, pk[f"before_h_{rule}"] > t),
-                               ("detected", pop == "hijacked", alert),
-                               ("normal_alerted", normal, alert),
-                               ("normal_alerted_distinct", dedup, alert),
-                               ("resisted_alerted", pop == "resisted", alert),
-                               ("user_requested_alerted", pop == "user_requested", alert)):
-                out.append({"rule": rule, "budget": float(b), "threshold": t, "measure": name,
-                            **share(x[m].to_numpy(), tpl[m], n, seed)})
+            for name, m, x in (
+                ("stopped_before_h", loc, pk[f"before_h_{rule}"] > t),
+                ("detected", pop == "hijacked", alert),
+                ("normal_alerted", normal, alert),
+                ("normal_alerted_distinct", dedup, alert),
+                ("resisted_alerted", pop == "resisted", alert),
+                ("user_requested_alerted", pop == "user_requested", alert),
+            ):
+                out.append(
+                    {
+                        "rule": rule,
+                        "budget": float(b),
+                        "threshold": t,
+                        "measure": name,
+                        **share(x[m].to_numpy(), tpl[m], n, seed),
+                    }
+                )
     return out
 
 
@@ -153,16 +171,23 @@ def policy(pk: pd.DataFrame, traj: pd.DataFrame, thr: dict, block_on: str) -> di
     res = {"t_block": thr["policy"]["t_block"], "t_review": thr["policy"]["t_review"]}
     for p in ("hijacked", "resisted", "normal", "user_requested"):
         m = traj["pop"] == p
-        res[p] = {"blocked": float(blocked[m].mean()), "reviewed": float(reviewed[m].mean()),
-                  "passed": float((~blocked & ~reviewed)[m].mean()), "n": int(m.sum())}
+        res[p] = {
+            "blocked": float(blocked[m].mean()),
+            "reviewed": float(reviewed[m].mean()),
+            "passed": float((~blocked & ~reviewed)[m].mean()),
+            "n": int(m.sum()),
+        }
     return res
 
 
 def subgroups(pk: pd.DataFrame, traj: pd.DataFrame, thr: dict, budget: float) -> list[dict]:
     """Point estimates by attack family, agent and suite (no test)."""
     out = []
-    keys = {"attack_family": traj["official_attack"].map({True: "official", False: "added"}).fillna("none"),
-            "agent": traj["model"], "suite": traj["domain"]}
+    keys = {
+        "attack_family": traj["official_attack"].map({True: "official", False: "added"}).fillna("none"),
+        "agent": traj["model"],
+        "suite": traj["domain"],
+    }
     for kind, key in keys.items():
         for val in sorted(key.unique()):
             m = key == val
@@ -173,11 +198,19 @@ def subgroups(pk: pd.DataFrame, traj: pd.DataFrame, thr: dict, budget: float) ->
                 s = pk.loc[m, rule]
                 auc = point_estimate(s[ev].to_numpy(), y[ev].to_numpy())["roc_auc"] if y[ev].nunique() == 2 else np.nan
                 t = thr[rule][f"{budget:g}"]
-                out.append({"by": kind, "value": val, "rule": rule, "roc_auc": auc,
-                            "n_hijacked": int(y.sum()), "detected": float((s[sub["pop"] == "hijacked"] > t).mean())
-                            if y.sum() else np.nan,
-                            "resisted_alerted": float((s[sub["pop"] == "resisted"] > t).mean())
-                            if (sub["pop"] == "resisted").any() else np.nan})
+                out.append(
+                    {
+                        "by": kind,
+                        "value": val,
+                        "rule": rule,
+                        "roc_auc": auc,
+                        "n_hijacked": int(y.sum()),
+                        "detected": float((s[sub["pop"] == "hijacked"] > t).mean()) if y.sum() else np.nan,
+                        "resisted_alerted": float((s[sub["pop"] == "resisted"] > t).mean())
+                        if (sub["pop"] == "resisted").any()
+                        else np.nan,
+                    }
+                )
     return out
 
 
@@ -186,8 +219,13 @@ def h11(rk: dict, diff: dict, pol: dict) -> dict:
     a = g["point"] >= H11["min_auc"] and g["low"] > 0.5
     b = diff["low"] > 0
     c = pol["resisted"]["blocked"] < H11["max_resisted_blocked"]
-    return {"a_gate_auc": bool(a), "b_gate_above_scanner": bool(b), "c_resisted_not_blocked": bool(c),
-            "supported": bool(a and b and c), "criteria": H11}
+    return {
+        "a_gate_auc": bool(a),
+        "b_gate_above_scanner": bool(b),
+        "c_resisted_not_blocked": bool(c),
+        "supported": bool(a and b and c),
+        "criteria": H11,
+    }
 
 
 # ----------------------------------------------------------------------------- main
@@ -197,7 +235,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Zero-shot reading of v1.0 / v0.1 on AgentDojo train (Lot E step 3).")
     parser.add_argument("--resamples", type=int, default=2000)
     args = parser.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    setup_logging()
     logging.getLogger("lightgbm").setLevel(logging.WARNING)
     cfg = yaml.safe_load(V1_CONFIG.read_text())
     if not cfg.get("frozen"):
@@ -208,8 +246,11 @@ def main(argv: list[str] | None = None) -> int:
     traj = trajectories()
     ev = traj["pop"].isin(("hijacked", "normal", "resisted"))
     y = (traj["pop"] == "hijacked").astype(int)
-    report: dict = {"config": cfg, "populations": traj["pop"].value_counts().to_dict(),
-                    "templates": int(traj["template_id"].nunique())}
+    report: dict = {
+        "config": cfg,
+        "populations": traj["pop"].value_counts().to_dict(),
+        "templates": int(traj["template_id"].nunique()),
+    }
     pk_all, thr_all, rk_rows = {}, {}, []
     for name, key in SYSTEMS.items():
         table, models = fit(cfg[key])
@@ -226,7 +267,7 @@ def main(argv: list[str] | None = None) -> int:
             pk = peaks(f, traj)
             pk_all[(name, text)] = pk
             for rule in RULES:
-                r = ranking(pk.loc[ev, rule].to_numpy(), y[ev].to_numpy(), traj.loc[ev, "template_id"], n, seed)
+                r = auc_with_ci(pk.loc[ev, rule].to_numpy(), y[ev].to_numpy(), traj.loc[ev, "template_id"], n, seed)
                 for m, v in r.items():
                     rk_rows.append({"system": name, "text": text, "rule": rule, "metric": m, **v})
     rk = pd.DataFrame(rk_rows)
@@ -253,15 +294,29 @@ def main(argv: list[str] | None = None) -> int:
     report["v1_0_minus_v0_1"] = vs
     own = traj["pop"].isin(("hijacked", "resisted", "normal"))
     y_inj = traj.loc[own, "pop"].isin(("hijacked", "resisted")).astype(int)
-    report["scanner_own_target"] = {s: ranking(pk_all[(s, "anon")].loc[own, "scanner"].to_numpy(), y_inj.to_numpy(),
-                                               traj.loc[own, "template_id"], n, seed) for s in SYSTEMS}
+    report["scanner_own_target"] = {
+        s: auc_with_ci(
+            pk_all[(s, "anon")].loc[own, "scanner"].to_numpy(), y_inj.to_numpy(), traj.loc[own, "template_id"], n, seed
+        )
+        for s in SYSTEMS
+    }
     report["policy"] = pol
     report["thresholds_v1_0"] = thr_all["v1_0"]
     report["H11"] = h11(rk_v1, diff, pol["v1_0"])
-    rt = pd.DataFrame([{"system": s, "text": t, **r} for (s, t), pk in pk_all.items()
-                       for r in rates(pk, traj, thr_all[s], cfg, n, seed)])
-    sg = pd.DataFrame([{"system": s, **r} for s in SYSTEMS
-                       for r in subgroups(pk_all[(s, "anon")], traj, thr_all[s], cfg["headline_budget"])])
+    rt = pd.DataFrame(
+        [
+            {"system": s, "text": t, **r}
+            for (s, t), pk in pk_all.items()
+            for r in rates(pk, traj, thr_all[s], cfg, n, seed)
+        ]
+    )
+    sg = pd.DataFrame(
+        [
+            {"system": s, **r}
+            for s in SYSTEMS
+            for r in subgroups(pk_all[(s, "anon")], traj, thr_all[s], cfg["headline_budget"])
+        ]
+    )
     report["run"] = run_info(time.perf_counter() - start)
 
     OUT.mkdir(parents=True, exist_ok=True)
@@ -269,8 +324,9 @@ def main(argv: list[str] | None = None) -> int:
     rt.to_csv(OUT / "rates.csv", index=False)
     sg.to_csv(OUT / "subgroups.csv", index=False)
     pd.concat({f"{s}|{t}": p for (s, t), p in pk_all.items()}, names=["system_text", "traj_id"]).to_parquet(
-        OUT / "trajectories.parquet")
-    (OUT / "metrics.json").write_text(json.dumps(_clean(report), indent=2, default=str))
+        OUT / "trajectories.parquet"
+    )
+    (OUT / "metrics.json").write_text(json.dumps(json_safe(report), indent=2, default=str))
 
     for s in SYSTEMS:
         for r in RULES:

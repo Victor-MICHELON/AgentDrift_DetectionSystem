@@ -36,6 +36,7 @@ from agentdrift.models.experiment import ExperimentConfig, fit_fold, load_datase
 from agentdrift.pipelines.run_baseline import COMPARISONS, _show, comparison_rows
 from agentdrift.pipelines.run_boosting import recall_same_fpr
 from agentdrift.pipelines.run_sota import EVALUATIONS, ensure_references, find_root, load_run
+from agentdrift.utils.run import setup_logging
 
 log = logging.getLogger(__name__)
 
@@ -77,10 +78,18 @@ def selected_rows(entries) -> pd.DataFrame:
     for report, _ in entries:
         for f in report["folds"]:
             s = f.get("selected") or {}
-            row = {"version": report["version"], "evaluation": report["evaluation"], "split": f["split"],
-                   "pr_auc": f["pr_auc"], "seconds": f["seconds"]}
-            row |= {k: s[k] for k in ("C", "inner_pr_auc", "best_epoch", "n_fit", "truncated_share", "fit_seconds")
-                    if k in s}
+            row = {
+                "version": report["version"],
+                "evaluation": report["evaluation"],
+                "split": f["split"],
+                "pr_auc": f["pr_auc"],
+                "seconds": f["seconds"],
+            }
+            row |= {
+                k: s[k]
+                for k in ("C", "inner_pr_auc", "best_epoch", "n_fit", "truncated_share", "fit_seconds")
+                if k in s
+            }
             for h in s.get("history", []):
                 row[f"holdout_pr_auc_epoch{h['epoch']}"] = h["holdout_pr_auc"]
             rows.append(row)
@@ -99,7 +108,12 @@ def _timed(fn, rows: list, warmup: int = 10) -> dict:
         fn(r)
         t.append((time.perf_counter() - t0) * 1000)
     t = np.array(t)
-    return {"n": len(t), "ms_p50": float(np.median(t)), "ms_p95": float(np.percentile(t, 95)), "ms_mean": float(t.mean())}
+    return {
+        "n": len(t),
+        "ms_p50": float(np.median(t)),
+        "ms_p95": float(np.percentile(t, 95)),
+        "ms_mean": float(t.mean()),
+    }
 
 
 def _eval_rows(c: ExperimentConfig):
@@ -137,13 +151,19 @@ def latency_neural() -> pd.DataFrame:
         tok = AutoTokenizer.from_pretrained(repo, revision=rev)
         inp = input_of(name)
         for dev in devices:
-            model = AutoModelForSequenceClassification.from_pretrained(repo, revision=rev, num_labels=2,
-                                                                       dtype=torch.float32).to(dev).eval()
+            model = (
+                AutoModelForSequenceClassification.from_pretrained(
+                    repo, revision=rev, num_labels=2, dtype=torch.float32
+                )
+                .to(dev)
+                .eval()
+            )
 
             def decide(r, model=model, dev=dev):
                 a, b = T.pair_texts(r, inp, tok.sep_token)
-                enc = tok(a, b, truncation="longest_first", max_length=c.model["params"]["max_length"],
-                          return_tensors="pt").to(dev)
+                enc = tok(
+                    a, b, truncation="longest_first", max_length=c.model["params"]["max_length"], return_tensors="pt"
+                ).to(dev)
                 with torch.no_grad():
                     lg = model(**enc).logits[0].cpu().numpy()
                 return float(lg[1] - lg[0])
@@ -192,13 +212,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--latency", action="store_true", help="only measure the time per decision")
     parser.add_argument("--latency-part", choices=("classic", "neural"), help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    setup_logging(timestamps=True)
     for noisy in ("httpx", "httpx2"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
     if args.latency_part:
         OUT.mkdir(parents=True, exist_ok=True)
         (latency_classic() if args.latency_part == "classic" else latency_neural()).to_csv(
-            OUT / f"latency_{args.latency_part}.csv", index=False)
+            OUT / f"latency_{args.latency_part}.csv", index=False
+        )
         return 0
     if args.latency:
         print(latency().to_string(index=False, float_format=lambda v: f"{v:.2f}"))
@@ -232,10 +253,12 @@ def main(argv: list[str] | None = None) -> int:
     OUT.mkdir(parents=True, exist_ok=True)
     same = recall_same_fpr(all_entries).drop_duplicates(["version", "evaluation"])
     same.to_csv(OUT / "recall_same_fpr.csv", index=False)
-    selected_rows([e for e in all_entries if e[0]["version"].startswith("v0_5")]).to_csv(OUT / "selected.csv",
-                                                                                          index=False)
+    selected_rows([e for e in all_entries if e[0]["version"].startswith("v0_5")]).to_csv(
+        OUT / "selected.csv", index=False
+    )
     lat = pd.read_csv(OUT / "latency.csv") if (OUT / "latency.csv").exists() else None
     from agentdrift.viz import plots
+
     plots.setup()
     plots.save(plots.plot_v05(table, same, lat), "c_v05_transformer")
     print(_show(table.drop_duplicates(["version", "evaluation", "reference"])))

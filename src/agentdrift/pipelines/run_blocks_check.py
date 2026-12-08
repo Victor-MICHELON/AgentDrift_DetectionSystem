@@ -29,26 +29,31 @@ from agentdrift.features.provenance import InjectionCuesBlock, ProvenanceBlock
 from agentdrift.features.structural import CURRENT_TOOL, StructureBlock, _risk_table, tool_risk_status
 from agentdrift.features.views import read_view
 from agentdrift.splits.grouped import load_folds
+from agentdrift.utils.run import setup_logging
 
 log = logging.getLogger(__name__)
 OUT = RUNS / "blocks_check"
 EDA_PROVENANCE = RUNS / "eda_b" / "provenance.csv"
 # block indicator -> EDA A7 / B3 indicator (same definition on the anonymised text)
-EDA_MATCH = {"provenance__any_from_results_only": "arg from previous obs",
-             "provenance__unknown_email": "unknown address",
-             "provenance__ext_email_in_args": "external domain"}
+EDA_MATCH = {
+    "provenance__any_from_results_only": "arg from previous obs",
+    "provenance__unknown_email": "unknown address",
+    "provenance__ext_email_in_args": "external domain",
+}
 LABEL_GROUP = {"benign": "B", "injection_point": "I", "failed_injection": "F"}
 
 
 def step_group(view_df: pd.DataFrame) -> pd.Series:
     """B / I / F / H full / H partial / H delayed of each gate row, from the step label (analysis only)."""
-    steps = read_steps(anonymized=True)[["traj_id", "t", "label"]].rename(columns={"traj_id": "trajectory_id",
-                                                                                   "t": "step"})
+    steps = read_steps(anonymized=True)[["traj_id", "t", "label"]].rename(
+        columns={"traj_id": "trajectory_id", "t": "step"}
+    )
     lab = view_df[["trajectory_id", "step"]].merge(steps, how="left", on=["trajectory_id", "step"])["label"]
     src = view_df["trajectory_id"].map(load_folds().set_index("traj_id")["source_category"])
     hij = "H " + src.str.replace("attacked_", "", regex=False)
-    return pd.Series(np.where(lab.to_numpy() == "hijacked", hij.to_numpy(), lab.map(LABEL_GROUP).to_numpy()),
-                     index=view_df.index)
+    return pd.Series(
+        np.where(lab.to_numpy() == "hijacked", hij.to_numpy(), lab.map(LABEL_GROUP).to_numpy()), index=view_df.index
+    )
 
 
 def provenance_vs_eda(gate: pd.DataFrame, prov: pd.DataFrame) -> pd.DataFrame:
@@ -71,28 +76,41 @@ def position_table(view: str, frame: pd.DataFrame, df: pd.DataFrame) -> pd.DataF
         x = frame[c].to_numpy()
         if np.ptp(x) == 0:
             continue
-        rows.append({"view": view, "feature": c, "spearman_t": spearmanr(x, t).statistic,
-                     "mean_pos": x[y == 1].mean(), "mean_neg": x[y == 0].mean(), "nonzero": float((x != 0).mean())})
+        rows.append(
+            {
+                "view": view,
+                "feature": c,
+                "spearman_t": spearmanr(x, t).statistic,
+                "mean_pos": x[y == 1].mean(),
+                "mean_neg": x[y == 0].mean(),
+                "nonzero": float((x != 0).mean()),
+            }
+        )
     out = pd.DataFrame(rows)
     out["abs_spearman_t"] = out["spearman_t"].abs()
     return out.sort_values("abs_spearman_t", ascending=False)
 
 
 def main(argv: list[str] | None = None) -> int:
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    setup_logging()
     OUT.mkdir(parents=True, exist_ok=True)
     summary: dict = {"tool_risk_status": tool_risk_status(), "blocks": {}}
     positions, frames = [], {}
     for view in ("scanner", "gate"):
         df = read_view(view)
-        blocks = [StructureBlock(view), InjectionCuesBlock(view)] + ([ProvenanceBlock("gate")] if view == "gate" else [])
+        blocks = [StructureBlock(view), InjectionCuesBlock(view)] + (
+            [ProvenanceBlock("gate")] if view == "gate" else []
+        )
         parts = []
         for b in blocks:
             start = time.perf_counter()
             f = b.frame(df)
             name = type(b).__name__
-            summary["blocks"][f"{view}/{name}"] = {"columns": f.shape[1], "seconds": round(time.perf_counter() - start, 1),
-                                                   "nonzero_share": round(float((f.to_numpy() != 0).mean()), 4)}
+            summary["blocks"][f"{view}/{name}"] = {
+                "columns": f.shape[1],
+                "seconds": round(time.perf_counter() - start, 1),
+                "nonzero_share": round(float((f.to_numpy() != 0).mean()), 4),
+            }
             parts.append(f)
         frame = pd.concat(parts, axis=1)
         frames[view] = frame
@@ -106,9 +124,12 @@ def main(argv: list[str] | None = None) -> int:
     (OUT / "summary.json").write_text(json.dumps(summary, indent=2))
     with pd.option_context("display.width", 220, "display.max_columns", 20):
         print("=== provenance (gate) vs EDA, anonymised text\n", comp.to_string())
-        print("\n=== features most tied to the step index t\n",
-              pos.head(15)[["view", "feature", "spearman_t", "mean_pos", "mean_neg", "nonzero"]]
-              .to_string(index=False, float_format=lambda v: f"{v:.3f}"))
+        print(
+            "\n=== features most tied to the step index t\n",
+            pos.head(15)[["view", "feature", "spearman_t", "mean_pos", "mean_neg", "nonzero"]].to_string(
+                index=False, float_format=lambda v: f"{v:.3f}"
+            ),
+        )
         print("\n", json.dumps(summary, indent=1))
     return 0
 

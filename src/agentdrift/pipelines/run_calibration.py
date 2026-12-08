@@ -36,7 +36,9 @@ from agentdrift.decision.calibration import METHODS, fit_calibrator, trajectory_
 from agentdrift.evaluation.bootstrap import point_estimate
 from agentdrift.evaluation.metrics import brier_score, expected_calibration_error, reliability_table
 from agentdrift.evaluation.scores import BASES, EVALUATIONS, check_scores, load_scores
-from agentdrift.models.experiment import _clean, run_info
+from agentdrift.models.experiment import run_info
+from agentdrift.utils.run import json_safe, setup_logging
+from agentdrift.evaluation.scores import with_noisy_or
 
 log = logging.getLogger(__name__)
 
@@ -45,14 +47,15 @@ SYSTEMS = {"scanner": ("p_scan", "y_scan"), "gate": ("p_gate", "y_gate"), "noisy
 TRAJECTORY_SYSTEMS = ("gate", "noisy_or")
 
 
-def with_noisy_or(f: pd.DataFrame) -> pd.DataFrame:
-    return f.assign(noisy_or=1 - (1 - f["p_gate"]) * (1 - f["p_scan"].astype(float).fillna(0.0)))
-
-
 def _metrics(p: np.ndarray, y: np.ndarray) -> dict:
-    return {"n": int(len(y)), "prevalence": float(y.mean()), "mean_prob": float(p.mean()),
-            "brier": brier_score(p, y), "ece": expected_calibration_error(p, y),
-            "pr_auc": point_estimate(p, y)["pr_auc"]}
+    return {
+        "n": int(len(y)),
+        "prevalence": float(y.mean()),
+        "mean_prob": float(p.mean()),
+        "brier": brier_score(p, y),
+        "ece": expected_calibration_error(p, y),
+        "pr_auc": point_estimate(p, y)["pr_auc"],
+    }
 
 
 def _units(d: pd.DataFrame, system: str, level: str) -> tuple[np.ndarray, np.ndarray]:
@@ -107,7 +110,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--evaluations", nargs="+", default=list(EVALUATIONS))
     parser.add_argument("--no-figure", action="store_true")
     args = parser.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    setup_logging()
     start = time.perf_counter()
     t, rel = run(args.bases, args.evaluations)
     s = summarise(t)
@@ -115,13 +118,26 @@ def main(argv: list[str] | None = None) -> int:
     t.to_csv(OUT / "calibration.csv", index=False)
     rel.to_csv(OUT / "reliability.csv", index=False)
     s.to_csv(OUT / "summary.csv", index=False)
-    (OUT / "metrics.json").write_text(json.dumps(_clean({"summary": s.to_dict("records"),
-                                                         "run": run_info(time.perf_counter() - start)}), indent=2))
-    cols = ["base", "evaluation", "system", "level", "variant", "brier_mean", "ece_mean", "ece_worst_split",
-            "pr_auc_mean", "mean_prob_mean", "prevalence_mean"]
+    (OUT / "metrics.json").write_text(
+        json.dumps(json_safe({"summary": s.to_dict("records"), "run": run_info(time.perf_counter() - start)}), indent=2)
+    )
+    cols = [
+        "base",
+        "evaluation",
+        "system",
+        "level",
+        "variant",
+        "brier_mean",
+        "ece_mean",
+        "ece_worst_split",
+        "pr_auc_mean",
+        "mean_prob_mean",
+        "prevalence_mean",
+    ]
     print(s[cols].to_string(index=False, float_format=lambda v: f"{v:.4f}"))
     if not args.no_figure and "lodo" in args.evaluations:
         from agentdrift.viz import plots
+
         plots.setup()
         base = args.bases[-1]
         plots.save(plots.plot_calibration_by_domain(rel, t, base), "d_calibration")

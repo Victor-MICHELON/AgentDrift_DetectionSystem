@@ -61,8 +61,10 @@ def train_templates() -> set[str]:
 def sealed_templates(open_sealed: bool = False) -> set[str]:
     """The sealed part. Refuses unless explicitly opened (the single final evaluation, noted in the JOURNAL)."""
     if not open_sealed:
-        raise PermissionError("the AgentDojo sealed part is closed: open_sealed=True only for the single final "
-                              "evaluation of Lot E (JOURNAL)")
+        raise PermissionError(
+            "the AgentDojo sealed part is closed: open_sealed=True only for the single final "
+            "evaluation of Lot E (JOURNAL)"
+        )
     d = read_split()
     return set(d.loc[d["part"] == SEALED, "template_id"])
 

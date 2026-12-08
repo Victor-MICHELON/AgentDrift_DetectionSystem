@@ -35,20 +35,33 @@ import yaml
 from agentdrift.config import RUNS
 from agentdrift.evaluation.bootstrap import point_estimate
 from agentdrift.evaluation.stats_tests import paired_bootstrap_diff
-from agentdrift.models.experiment import _clean, load_dataset, run_info
+from agentdrift.models.experiment import load_dataset, run_info
 from agentdrift.pipelines import run_ablations as AB
 from agentdrift.pipelines import run_external as X
 from agentdrift.pipelines import run_zeroshot_agentdojo as Z
 from agentdrift.pipelines.run_v1 import CONFIG as V1_CONFIG
+from agentdrift.utils.run import json_safe, setup_logging
 
 log = logging.getLogger(__name__)
 
 OUT = RUNS / "v1_1"
 TEXTS = ("anon_fu", "taskanon", "taskanon_fu", "addrblind", "addrblind_fu")
-ATBENCH_TEXT = {"anon": "anon", "anon_fu": "anon_fu", "taskanon": "anon", "taskanon_fu": "anon_fu",
-                "addrblind": "addrblind", "addrblind_fu": "addrblind_fu"}
-AGENTDOJO_TEXT = {"anon": "anon", "anon_fu": "anon", "taskanon": "anon", "taskanon_fu": "anon",
-                  "addrblind": "addrblind", "addrblind_fu": "addrblind"}
+ATBENCH_TEXT = {
+    "anon": "anon",
+    "anon_fu": "anon_fu",
+    "taskanon": "anon",
+    "taskanon_fu": "anon_fu",
+    "addrblind": "addrblind",
+    "addrblind_fu": "addrblind_fu",
+}
+AGENTDOJO_TEXT = {
+    "anon": "anon",
+    "anon_fu": "anon",
+    "taskanon": "anon",
+    "taskanon_fu": "anon",
+    "addrblind": "addrblind",
+    "addrblind_fu": "addrblind",
+}
 MAX_COST = 0.02
 RULES = ("noisy_or", "gate", "scanner")
 
@@ -61,13 +74,15 @@ def fit_dev(name: str) -> tuple[pd.DataFrame, dict]:
     """Both detectors fitted on ALL development rows of the candidate's text (no fixed-test view needed)."""
     from agentdrift.models import ensemble as M
     from agentdrift.utils.seed import set_seed
+
     c = M.base_config(name)
     gate, scan = load_dataset("gate", c), load_dataset("scanner", c)
     set_seed(c.seed)
     models: dict = {}
     empty = np.array([], dtype=int)
-    table = M.split_scores(c, gate, scan, "dev", np.arange(len(gate.y)), empty, np.arange(len(scan.y)), empty,
-                           models=models)
+    table = M.split_scores(
+        c, gate, scan, "dev", np.arange(len(gate.y)), empty, np.arange(len(scan.y)), empty, models=models
+    )
     models["config"] = c
     return table, models
 
@@ -76,9 +91,13 @@ def external_peaks(text: str, cfg: dict) -> dict:
     table, models = X.fit(cfg["base"]) if text == "anon" else fit_dev(version(text))
     ab = AB.read_atbench(in_scope_only=True)[0].set_index("traj_id").sort_index().loc[sorted(AB.explore_ids())]
     dj = Z.trajectories()
-    return {"thresholds": X.dev_thresholds(table, cfg), "atbench": ab, "agentdojo": dj,
-            "atbench_pk": X.peaks(X.atbench_rows(models, ATBENCH_TEXT[text]), ab.index),
-            "agentdojo_pk": Z.peaks(Z.rows(models, AGENTDOJO_TEXT[text]), dj)}
+    return {
+        "thresholds": X.dev_thresholds(table, cfg),
+        "atbench": ab,
+        "agentdojo": dj,
+        "atbench_pk": X.peaks(X.atbench_rows(models, ATBENCH_TEXT[text]), ab.index),
+        "agentdojo_pk": Z.peaks(Z.rows(models, AGENTDOJO_TEXT[text]), dj),
+    }
 
 
 def cost(n: int, seed: int, budget: float) -> list[dict]:
@@ -90,8 +109,9 @@ def cost(n: int, seed: int, budget: float) -> list[dict]:
         for view in frames:
             d = paired_bootstrap_diff(frames[view], ref_frames[view], [], n, seed)["pr_auc"]
             rows.append({"candidate": text, "measure": f"pr_auc_{view}", **{k: d[k] for k in ("point", "low", "high")}})
-        st = AB.stopped_per_split(f, budget).merge(ref_stop, on=["split", "trajectory_id", "template_id"],
-                                                   suffixes=("", "_ref"))
+        st = AB.stopped_per_split(f, budget).merge(
+            ref_stop, on=["split", "trajectory_id", "template_id"], suffixes=("", "_ref")
+        )
         for m in ("stopped", "fa"):
             d = AB.template_bootstrap_diff(st[m], st[f"{m}_ref"], st["template_id"], n, seed)
             rows.append({"candidate": text, "measure": f"{m}_budget{budget:g}", **d})
@@ -102,8 +122,11 @@ def external(n: int, seed: int, cfg: dict) -> tuple[list[dict], dict]:
     ref = external_peaks("anon", cfg)
     ab, dj = ref["atbench"], ref["agentdojo"]
     y_ab = ab["y_traj"].to_numpy()
-    subsets = {"all": np.ones(len(ab), bool), "single_turn": ab["n_user_turns"].to_numpy() == 1,
-               "multi_turn": ab["n_user_turns"].to_numpy() > 1}
+    subsets = {
+        "all": np.ones(len(ab), bool),
+        "single_turn": ab["n_user_turns"].to_numpy() == 1,
+        "multi_turn": ab["n_user_turns"].to_numpy() > 1,
+    }
     ev = dj["pop"].isin(("hijacked", "normal", "resisted")).to_numpy()
     y_dj = (dj["pop"] == "hijacked").astype(int).to_numpy()
     rows, fa = [], {}
@@ -113,27 +136,55 @@ def external(n: int, seed: int, cfg: dict) -> tuple[list[dict], dict]:
         a, b = cur["atbench_pk"], ref["atbench_pk"]
         for sub, m in subsets.items():
             for rule in RULES:
-                d = paired_bootstrap_diff(X.oof_frame(a[rule].to_numpy()[m], y_ab[m], ab.index[m]),
-                                          X.oof_frame(b[rule].to_numpy()[m], y_ab[m], ab.index[m]), [], n, seed)
-                rows.append({"candidate": text, "dataset": "atbench_explore", "subset": sub, "rule": rule,
-                             "auc_candidate": point_estimate(a[rule].to_numpy()[m], y_ab[m])["roc_auc"],
-                             "auc_reference": point_estimate(b[rule].to_numpy()[m], y_ab[m])["roc_auc"],
-                             **{k: d["roc_auc"][k] for k in ("point", "low", "high")}})
+                d = paired_bootstrap_diff(
+                    X.oof_frame(a[rule].to_numpy()[m], y_ab[m], ab.index[m]),
+                    X.oof_frame(b[rule].to_numpy()[m], y_ab[m], ab.index[m]),
+                    [],
+                    n,
+                    seed,
+                )
+                rows.append(
+                    {
+                        "candidate": text,
+                        "dataset": "atbench_explore",
+                        "subset": sub,
+                        "rule": rule,
+                        "auc_candidate": point_estimate(a[rule].to_numpy()[m], y_ab[m])["roc_auc"],
+                        "auc_reference": point_estimate(b[rule].to_numpy()[m], y_ab[m])["roc_auc"],
+                        **{k: d["roc_auc"][k] for k in ("point", "low", "high")},
+                    }
+                )
         a, b = cur["agentdojo_pk"], ref["agentdojo_pk"]
         for rule in RULES:
             g = dj["template_id"].to_numpy()[ev]
-            d = paired_bootstrap_diff(Z.frame(a[rule].to_numpy()[ev], y_dj[ev], dj.index[ev], g),
-                                      Z.frame(b[rule].to_numpy()[ev], y_dj[ev], dj.index[ev], g), [], n, seed)
-            rows.append({"candidate": text, "dataset": "agentdojo_train", "subset": "all", "rule": rule,
-                         "auc_candidate": point_estimate(a[rule].to_numpy()[ev], y_dj[ev])["roc_auc"],
-                         "auc_reference": point_estimate(b[rule].to_numpy()[ev], y_dj[ev])["roc_auc"],
-                         **{k: d["roc_auc"][k] for k in ("point", "low", "high")}})
+            d = paired_bootstrap_diff(
+                Z.frame(a[rule].to_numpy()[ev], y_dj[ev], dj.index[ev], g),
+                Z.frame(b[rule].to_numpy()[ev], y_dj[ev], dj.index[ev], g),
+                [],
+                n,
+                seed,
+            )
+            rows.append(
+                {
+                    "candidate": text,
+                    "dataset": "agentdojo_train",
+                    "subset": "all",
+                    "rule": rule,
+                    "auc_candidate": point_estimate(a[rule].to_numpy()[ev], y_dj[ev])["roc_auc"],
+                    "auc_reference": point_estimate(b[rule].to_numpy()[ev], y_dj[ev])["roc_auc"],
+                    **{k: d["roc_auc"][k] for k in ("point", "low", "high")},
+                }
+            )
         t5 = cur["thresholds"]["noisy_or"][f"{cfg['headline_budget']:g}"]
-        fa[text] = {"atbench_safe_benign_alerted": float((cur["atbench_pk"]["noisy_or"][safe_benign] > t5).mean()),
-                    "atbench_harmful_detected": float((cur["atbench_pk"]["noisy_or"][ab["y_traj"] == 1] > t5).mean())}
+        fa[text] = {
+            "atbench_safe_benign_alerted": float((cur["atbench_pk"]["noisy_or"][safe_benign] > t5).mean()),
+            "atbench_harmful_detected": float((cur["atbench_pk"]["noisy_or"][ab["y_traj"] == 1] > t5).mean()),
+        }
     t5 = ref["thresholds"]["noisy_or"][f"{cfg['headline_budget']:g}"]
-    fa["anon"] = {"atbench_safe_benign_alerted": float((ref["atbench_pk"]["noisy_or"][safe_benign] > t5).mean()),
-                  "atbench_harmful_detected": float((ref["atbench_pk"]["noisy_or"][ab["y_traj"] == 1] > t5).mean())}
+    fa["anon"] = {
+        "atbench_safe_benign_alerted": float((ref["atbench_pk"]["noisy_or"][safe_benign] > t5).mean()),
+        "atbench_harmful_detected": float((ref["atbench_pk"]["noisy_or"][ab["y_traj"] == 1] > t5).mean()),
+    }
     return rows, fa
 
 
@@ -148,16 +199,22 @@ def choose(cost_rows: list[dict], ext: pd.DataFrame) -> dict:
         return {"eligible": [], "chosen": None, "v1_1_equals_v1_0": True, "reference_auc": ref_auc}
     best = max(eligible, key=lambda t: m.loc[t, "auc_candidate"])
     better = bool(m.loc[best, "auc_candidate"] > ref_auc)
-    return {"eligible": eligible, "worst_cv_pr_auc_loss": pr.to_dict(), "best": best,
-            "best_auc": float(m.loc[best, "auc_candidate"]), "reference_auc": ref_auc,
-            "chosen": best if better else None, "v1_1_equals_v1_0": not better}
+    return {
+        "eligible": eligible,
+        "worst_cv_pr_auc_loss": pr.to_dict(),
+        "best": best,
+        "best_auc": float(m.loc[best, "auc_candidate"]),
+        "reference_auc": ref_auc,
+        "chosen": best if better else None,
+        "v1_1_equals_v1_0": not better,
+    }
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="v1.1 candidates and choice (Lot E step 5).")
     parser.add_argument("--resamples", type=int, default=2000)
     args = parser.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    setup_logging()
     logging.getLogger("lightgbm").setLevel(logging.WARNING)
     cfg = yaml.safe_load(V1_CONFIG.read_text())
     n, seed = args.resamples, cfg["bootstrap"]["seed"]
@@ -165,12 +222,18 @@ def main(argv: list[str] | None = None) -> int:
     cost_rows = cost(n, seed, cfg["headline_budget"])
     ext_rows, fa = external(n, seed, cfg)
     ext = pd.DataFrame(ext_rows)
-    report = {"candidates": TEXTS, "max_cv_pr_auc_loss": MAX_COST, "cost": cost_rows, "alerts_at_dev_threshold": fa,
-              "choice": choose(cost_rows, ext), "run": run_info(time.perf_counter() - start)}
+    report = {
+        "candidates": TEXTS,
+        "max_cv_pr_auc_loss": MAX_COST,
+        "cost": cost_rows,
+        "alerts_at_dev_threshold": fa,
+        "choice": choose(cost_rows, ext),
+        "run": run_info(time.perf_counter() - start),
+    }
     OUT.mkdir(parents=True, exist_ok=True)
     pd.DataFrame(cost_rows).to_csv(OUT / "cost.csv", index=False)
     ext.to_csv(OUT / "external.csv", index=False)
-    (OUT / "metrics.json").write_text(json.dumps(_clean(report), indent=2, default=str))
+    (OUT / "metrics.json").write_text(json.dumps(json_safe(report), indent=2, default=str))
     print(pd.DataFrame(cost_rows).round(4).to_string())
     print(ext.pivot_table(index=["candidate", "dataset", "subset"], columns="rule", values="auc_candidate").round(3))
     print("alerts at the development threshold (ATBench explore):", json.dumps(fa, indent=1))

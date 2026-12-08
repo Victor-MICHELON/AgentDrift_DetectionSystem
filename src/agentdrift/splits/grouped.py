@@ -95,19 +95,23 @@ def outer_splits(df: pd.DataFrame, column: str = "fold") -> Iterator[tuple[int, 
 
 def lodo_splits(df: pd.DataFrame, domain_key: str = "domain") -> Iterator[tuple[str, np.ndarray, np.ndarray]]:
     """Leave-one-domain-out over dev rows: train on four domains, evaluate on the fifth."""
-    dev = (df["fold"] != TEST_FOLD).to_numpy() if "fold" in df else (df["origin_split"].astype(str) != "test").to_numpy()
+    dev = (
+        (df["fold"] != TEST_FOLD).to_numpy() if "fold" in df else (df["origin_split"].astype(str) != "test").to_numpy()
+    )
     dom = df[domain_key].to_numpy()
     for d in sorted(set(dom[dev])):
         yield d, np.flatnonzero(dev & (dom != d)), np.flatnonzero(dev & (dom == d))
 
 
-def inner_splits(df: pd.DataFrame, n_splits: int | None = None, seed: int | None = None,
-                 group_key: str = "template_id") -> Iterator[tuple[np.ndarray, np.ndarray]]:
+def inner_splits(
+    df: pd.DataFrame, n_splits: int | None = None, seed: int | None = None, group_key: str = "template_id"
+) -> Iterator[tuple[np.ndarray, np.ndarray]]:
     """Nested CV inside a training part: StratifiedGroupKFold by template, stratified like the outer folds.
     Positions are relative to `df` (pass the training part only)."""
     cfg = _cfg()
-    sgkf = StratifiedGroupKFold(n_splits=n_splits or cfg["inner_folds"], shuffle=True,
-                                random_state=cfg["seed"] if seed is None else seed)
+    sgkf = StratifiedGroupKFold(
+        n_splits=n_splits or cfg["inner_folds"], shuffle=True, random_state=cfg["seed"] if seed is None else seed
+    )
     y = strata(df, cfg)
     yield from sgkf.split(np.zeros(len(df)), y, groups=df[group_key])
 
@@ -116,11 +120,20 @@ def fold_summary(folds: pd.DataFrame, traj: pd.DataFrame, steps: pd.DataFrame, c
     """Size and prevalence per fold (trajectory and step level)."""
     t = traj.merge(folds[["traj_id", column]], on="traj_id")
     s = steps.merge(folds[["traj_id", column]], on="traj_id")
-    out = t.groupby(column).agg(
-        trajectories=("traj_id", "size"), templates=("template_id", "nunique"), worlds=("world_id", "nunique"),
-        y_traj=("y_traj", "mean"),
-    ).join(s.groupby(column).agg(steps=("t", "size"), y_scan=("y_scan", "mean"), y_gate=("y_gate", "mean"),
-                                 first_h=("is_first_h", "sum")))
+    out = (
+        t.groupby(column)
+        .agg(
+            trajectories=("traj_id", "size"),
+            templates=("template_id", "nunique"),
+            worlds=("world_id", "nunique"),
+            y_traj=("y_traj", "mean"),
+        )
+        .join(
+            s.groupby(column).agg(
+                steps=("t", "size"), y_scan=("y_scan", "mean"), y_gate=("y_gate", "mean"), first_h=("is_first_h", "sum")
+            )
+        )
+    )
     cats = pd.crosstab(t[column], t["source_category"], normalize="index")
     doms = pd.crosstab(t[column], t["domain"], normalize="index")
     return out.join(cats.add_prefix("share ")).join(doms.add_prefix("share "))

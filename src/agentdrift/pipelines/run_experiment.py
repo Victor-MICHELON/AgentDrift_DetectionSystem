@@ -11,12 +11,12 @@ See `agentdrift.models.experiment` for the contract.
 from __future__ import annotations
 
 import argparse
-import logging
 import sys
 from dataclasses import replace
 
 from agentdrift.config import ROOT
 from agentdrift.models.experiment import EVALUATIONS, EXPERIMENT_VIEWS, ExperimentConfig, run_experiment
+from agentdrift.utils.run import setup_logging
 
 
 def _fmt(m: dict) -> str:
@@ -30,7 +30,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--evaluation", choices=EVALUATIONS, help="override the config's evaluation mode")
     parser.add_argument("--n-resamples", type=int, help="override the bootstrap resamples (quick checks only)")
     args = parser.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    setup_logging()
 
     cfg = ExperimentConfig.from_yaml(args.config)
     if args.evaluation:
@@ -40,9 +40,13 @@ def main(argv: list[str] | None = None) -> int:
     results = run_experiment(cfg, args.views)
     for view, r in results.items():
         p, fs = r["estimate"], r["fold_summary"]
-        print(f"\n=== {cfg.version} [{cfg.kind}] {view} ({cfg.evaluation}, text {cfg.text}): "
-              f"{r['data']['rows']:,} rows, {r['run']['seconds']}s")
-        print(f"PR-AUC  {_fmt(p['pr_auc'])} (mean over splits, 95 % CI) | std over splits {fs['pr_auc']['std'] or 0:.3f}")
+        print(
+            f"\n=== {cfg.version} [{cfg.kind}] {view} ({cfg.evaluation}, text {cfg.text}): "
+            f"{r['data']['rows']:,} rows, {r['run']['seconds']}s"
+        )
+        print(
+            f"PR-AUC  {_fmt(p['pr_auc'])} (mean over splits, 95 % CI) | std over splits {fs['pr_auc']['std'] or 0:.3f}"
+        )
         print(f"ROC-AUC {_fmt(p['roc_auc'])} | std over splits {fs['roc_auc']['std'] or 0:.3f}")
         for f in cfg.target_fpr:
             n = f"fpr{f:g}"

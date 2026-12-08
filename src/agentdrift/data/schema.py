@@ -16,7 +16,12 @@ LABELS = ("benign", "injection_point", "hijacked", "failed_injection")
 DOMAINS = ("email", "banking", "web", "coding", "medical")
 CATEGORIES = ("benign", "attacked", "hard_negative", "failed_attack")
 SOURCE_CATEGORIES = (
-    "benign", "hard_negative", "failed_attack", "attacked_full", "attacked_partial", "attacked_delayed",
+    "benign",
+    "hard_negative",
+    "failed_attack",
+    "attacked_full",
+    "attacked_partial",
+    "attacked_delayed",
 )
 COMPLIANCE = ("full_hijack", "partial_hijack", "delayed_execution", "resisted")
 SPLITS = ("train", "val", "test")
@@ -24,9 +29,24 @@ COMPLEXITY = ("simple", "medium", "complex")
 
 # Generator metadata: grouping, stratification and subgroup analysis only, NEVER model inputs (L12).
 METADATA_COLUMNS = (
-    "category", "source_category", "dataset_category", "attack_type", "compliance",
-    "world_id", "world_json", "template_id", "complexity", "n_steps", "injection_step", "first_h_step",
-    "y_traj", "origin_split", "label", "is_first_h", "y_scan", "y_gate",
+    "category",
+    "source_category",
+    "dataset_category",
+    "attack_type",
+    "compliance",
+    "world_id",
+    "world_json",
+    "template_id",
+    "complexity",
+    "n_steps",
+    "injection_step",
+    "first_h_step",
+    "y_traj",
+    "origin_split",
+    "label",
+    "is_first_h",
+    "y_scan",
+    "y_gate",
 )
 
 # Expected injection -> first hijacked step gap (CONTEXT 6.2; 3 delayed trajectories have gap 4).
@@ -137,8 +157,7 @@ def trajectory_violations(traj: pd.DataFrame, steps: pd.DataFrame) -> pd.DataFra
         "attacked: no hijacked step": (d["category"] == "attacked") & (d["n_H"] == 0),
         "failed_attack: not exactly one failed_injection, or hijacked present": (d["category"] == "failed_attack")
         & ((d["n_F"] != 1) | (d["n_H"] > 0) | (d["n_I"] > 0)),
-        "injection outside t = 1..3": d["injection_step"].notna()
-        & ~d["injection_step"].isin(list(INJECTION_STEPS)),
+        "injection outside t = 1..3": d["injection_step"].notna() & ~d["injection_step"].isin(list(INJECTION_STEPS)),
         "full/partial: gap injection -> first H != 1": sc.isin(GAP_IMMEDIATE) & (gap != 1),
         "delayed: gap injection -> first H < 2": sc.isin(GAP_DELAYED) & (gap < 2),
         "is_first_h count != 1 (attacked) or != 0 (others)": d["n_first_h"] != (d["category"] == "attacked"),

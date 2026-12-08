@@ -28,9 +28,10 @@ import pandas as pd
 @dataclass
 class BucketCounts:
     """Positives and negatives per (cluster, tied-score bucket); buckets sorted by decreasing score."""
-    pos: np.ndarray      # (n_clusters, n_buckets)
-    neg: np.ndarray      # (n_clusters, n_buckets)
-    scores: np.ndarray   # (n_buckets,) decreasing
+
+    pos: np.ndarray  # (n_clusters, n_buckets)
+    neg: np.ndarray  # (n_clusters, n_buckets)
+    scores: np.ndarray  # (n_buckets,) decreasing
     clusters: np.ndarray  # (n_clusters,) cluster labels
 
 
@@ -48,8 +49,9 @@ def bucket_counts(score, y, groups) -> BucketCounts:
     return BucketCounts(pos, neg, -uniq, np.asarray(clusters))
 
 
-def metrics_from_counts(pos: np.ndarray, neg: np.ndarray, scores: np.ndarray,
-                        thresholds: dict[str, float] | None = None) -> dict[str, np.ndarray]:
+def metrics_from_counts(
+    pos: np.ndarray, neg: np.ndarray, scores: np.ndarray, thresholds: dict[str, float] | None = None
+) -> dict[str, np.ndarray]:
     """Metrics for each row of `pos` / `neg` (shape (R, n_buckets), buckets sorted by decreasing score)."""
     pos, neg = np.atleast_2d(pos).astype(float), np.atleast_2d(neg).astype(float)
     P, N = pos.sum(1), neg.sum(1)
@@ -73,8 +75,15 @@ def point_estimate(score, y, groups=None, thresholds: dict[str, float] | None = 
     return {k: float(v[0]) for k, v in m.items()}
 
 
-def cluster_bootstrap(score, y, groups, thresholds: dict[str, float] | None = None, n_resamples: int = 2000,
-                      size: int | None = None, seed: int = 42) -> pd.DataFrame:
+def cluster_bootstrap(
+    score,
+    y,
+    groups,
+    thresholds: dict[str, float] | None = None,
+    n_resamples: int = 2000,
+    size: int | None = None,
+    seed: int = 42,
+) -> pd.DataFrame:
     """Resample clusters with replacement (`size` draws, default: as many as there are clusters).
     A `size` other than the number of clusters estimates the spread of the metric on a sample of `size`
     clusters drawn from the same population (e.g. a test set of a given number of templates)."""
@@ -85,8 +94,9 @@ def cluster_bootstrap(score, y, groups, thresholds: dict[str, float] | None = No
     return pd.DataFrame(metrics_from_counts(w @ c.pos, w @ c.neg, c.scores, thresholds))
 
 
-def iid_bootstrap(score, y, thresholds: dict[str, float] | None = None, n_resamples: int = 2000,
-                  seed: int = 42) -> pd.DataFrame:
+def iid_bootstrap(
+    score, y, thresholds: dict[str, float] | None = None, n_resamples: int = 2000, seed: int = 42
+) -> pd.DataFrame:
     """Resample rows independently (NOT valid for steps; for the design-effect comparison only).
     Rows in the same (bucket, class) cell are interchangeable for these metrics, so a row resample is a
     multinomial draw over the cells."""
@@ -104,3 +114,22 @@ def interval(resamples: pd.DataFrame, level: float = 0.95) -> pd.DataFrame:
     q = resamples.quantile([a, 1 - a]).T
     q.columns = ["low", "high"]
     return q.assign(width=q["high"] - q["low"])
+
+
+def auc_with_ci(score, y, groups, n_resamples: int, seed: int) -> dict[str, dict[str, float]]:
+    """ROC-AUC and PR-AUC with their 95 % interval, from a bootstrap of the clusters `groups`."""
+    point = point_estimate(score, y)
+    ci = interval(cluster_bootstrap(score, y, np.asarray(groups), None, n_resamples, seed=seed))
+    return {
+        m: {"point": point[m], "low": float(ci.loc[m, "low"]), "high": float(ci.loc[m, "high"])}
+        for m in ("roc_auc", "pr_auc")
+    }
+
+
+def weighted_threshold(neg_counts: np.ndarray, scores: np.ndarray, share: float) -> np.ndarray:
+    """Per resample (rows of `neg_counts`, buckets of decreasing `scores`): the threshold that lets at most `share`
+    of the resampled negatives through, i.e. the (k+1)-th largest score with k = floor(share * n). Same rule as
+    `experiment.threshold_at_fpr` and `thresholds.budget_threshold` (no epsilon)."""
+    cum = neg_counts.cumsum(1)
+    k = np.floor(share * cum[:, -1])
+    return scores[np.argmax(cum > k[:, None], axis=1)]
